@@ -112,6 +112,39 @@ function fontAvailable(f){
   c.font='32px sans-serif'; const w2=c.measureText('W中文Aa').width;
   return Math.abs(w1-w2)>1;
 }
+/* PR 内部字体名 -> 系统字族名映射（研究结论 2026-08-27，实测本机 name table 验证）
+   PR 存储的字体名 = 系统 family 名去空格/子族后缀，或 PostScript 名：
+   - ArialMT/TimesNewRomanPSMT: PS 名 → 族名(Arial / Times New Roman)
+   - HYQiHei-GES: 汉仪旗黑系列族名实为 'HYQiHei'（文件 HYQiHei_55S.ttf 等，装于非系统目录）
+   - HuayingMinchoOld/Classic: 实为 'HuayingMincho Old'/'HuayingMincho Classic'（去空格还原）
+   - 中文注册表显示名（如 汉仪旗黑 55S）Chromium 无法解析，勿用 */
+const FONT_MAP={
+  'ArialMT':['Arial'],
+  'TimesNewRomanPSMT':['Times New Roman'],
+  'SimSun':['SimSun'],
+  'SimHei':['SimHei'],
+  'MicrosoftYaHei':['Microsoft YaHei'],
+  'MSYaHei':['Microsoft YaHei'],
+  'HYQiHei-GES':['HYQiHei','HYQiHei 55S'],
+  'HyQiHei-GES':['HYQiHei'],
+  'HuayingMinchoOld':['HuayingMincho Old'],
+  'HuayingMinchoClassic':['HuayingMincho Classic'],
+  'HuayingMinchoODict':['HuayingMincho ODict'],
+  'PingFangSC-Regular':['Source Han Sans SC','思源黑体'],
+};
+function fontStack(f){
+  const cands=(FONT_MAP[f]||[]).filter(fontAvailable);
+  const avail=cands.length?cands:['Microsoft YaHei','SimSun'];
+  return ['\''+String(f||'').replace(/'/g,'')+'\'',...avail.map(x=>'\''+x+'\''),'sans-serif'].join(',');
+}
+/* 实际生效字体描述：用于安装状态徽标 */
+function fontEff(f){
+  if(!f) return {name:'—',ok:false};
+  if(fontAvailable(f)) return {name:f,ok:true};
+  const cands=(FONT_MAP[f]||[]).filter(fontAvailable);
+  if(cands.length) return {name:cands[0],ok:true,mapped:true};
+  return {name:null,ok:false};
+}
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function srcObj(ref){
   if(!state.model||!ref) return null;
@@ -205,7 +238,6 @@ function renderMedia(){
 
 /* ---- 字幕 ---- */
 let capIdx=0,capTimer=null;
-function fontStack(f){return `'${String(f||'').replace(/'/g,'')}','Microsoft YaHei','SimSun',sans-serif`;}
 function renderCaptions(){
   stopCap();
   const c=state.model.captions,q=state.q.toLowerCase();
@@ -217,11 +249,11 @@ function renderCaptions(){
   const fsz=(sel&&sel.font_size)?(sel.font_size*scale):24*scale;
   let marks='';
   items.forEach((x,i)=>{ if(x.start_s!=null) marks+=`<span class="cap-mark ${i===capIdx?'on':''}" style="left:${(items.length>1?((x.start_s||0)/(items[items.length-1].start_s||1))*100:0)}%"></span>`; });
-  // 字体可用性检测（全字幕/标题字体）
+  // 字体可用性检测（全字幕/标题字体）：显示 PR 名 → 映射后实际生效字体
   const allFonts=[...new Set([...(c.caption_items||[]).map(x=>x.font),...(c.graphic_texts||[]).map(x=>x.font)].filter(Boolean))];
-  const fontStatus=allFonts.map(f=>({f,ok:fontAvailable(f)}));
-  const missing=fontStatus.filter(x=>!x.ok).map(x=>x.f);
-  const fontBadge=fontStatus.map(x=>`<span class="chip ${x.ok?'':'warn'}">${esc(x.f)}${x.ok?'✓':'✗ 未装→回退雅黑'}</span>`).join('');
+  const fontStatus=allFonts.map(f=>({f,eff:fontEff(f)}));
+  const missing=fontStatus.filter(x=>!x.eff.ok).map(x=>x.f);
+  const fontBadge=fontStatus.map(x=>`<span class="chip ${x.eff.ok?'':'warn'}">${esc(x.f)} → ${x.eff.ok?esc(x.eff.name)+(x.eff.mapped?' (映射)':'')+' ✓':'✗ 未装→回退雅黑'}</span>`).join('');
   const panel=`<div class="seqbox"><h3>🎞 字幕预览 <span class="muted">按解码字体/字号渲染于 1920×1080 画布（等比例）；位置/颜色按数据（见样式说明）</span></h3>`
     +`<div class="cap-panel" id="capPanel">`
     +`<div class="cap-guide" style="top:10%">▲ 上安全区</div><div class="cap-guide" style="top:50%">◉ 中心</div><div class="cap-guide" style="top:90%">▼ 下安全区</div>`
@@ -230,7 +262,7 @@ function renderCaptions(){
     +`<div class="cap-text" id="capText" style="font-family:${fontStack(sel&&sel.font)};font-size:${fsz}px">${sel?esc(sel.text||'（空字幕）'):'—'}</div>`
     +`<div class="cap-bar"><i id="capProg"></i></div>${marks}</div>`
     +`<div class="row" style="margin-top:8px"><button class="ghost" id="capPrev">⏮ 上一条</button><button id="capPlay">▶ 播放</button><button class="ghost" id="capNext">下一条 ⏭</button><span class="muted">点击表格行选中；样式说明：<b>位置</b> 底部中心(默认，数据中无其他位置记录) · <b>颜色</b> 白色(未检出显式颜色字段，推测默认) · <b>描边</b> 黑边模拟</span></div>`
-    +`<p class="hint">字体安装状态：${fontBadge||'—'}${missing.length?`<br>⚠ 以下字体本机未安装，预览/表格中自动回退为近似字体：${missing.map(esc).join('、')}（安装后刷新即按原字体渲染）`:''}</p></div>`;
+    +`<p class="hint">字体映射与安装状态：${fontBadge||'—'}${missing.length?`<br>⚠ 以下字体本机未安装（映射表也无匹配），自动回退：${missing.map(esc).join('、')}`:''} · PR 内部名→系统族名映射表见 FONT_MAP（ArialMT→Arial、HYQiHei-GES→汉仪旗黑、HuayingMincho*→华颖明朝 等）</p></div>`;
   // —— 表表格（文本按对应字体渲染） ——
   let out=`<table><tr><th>#</th><th>文本（按字体渲染）</th><th>字体</th><th>字号</th><th>入点</th><th>出点</th><th>时长</th></tr>`;
   let idx=0;
