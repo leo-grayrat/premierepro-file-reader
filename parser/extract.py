@@ -827,6 +827,30 @@ def _hue_byte_to_hex(v: int | None) -> str | None:
     return "#%02x%02x%02x" % (int(round(r * 255)), int(round(g * 255)), int(round(b * 255)))
 
 
+def _row_widths(b: bytes) -> list[int]:
+    """行宽表（0xc0 区）：最长递减 u32 序列（每项=一行文本宽度 px；max≈文本框宽）。
+    golden 字号块实测 [1480,1236,...,160] 与各行字号吻合。"""
+    import struct
+    best: list[int] = []
+    i = 0
+    while i + 4 <= len(b):
+        seq: list[int] = []
+        prev = None
+        j = i
+        while j + 4 <= len(b):
+            u = struct.unpack_from("<I", b, j)[0]
+            if 100 <= u <= 3200 and (prev is None or u < prev - 30):
+                seq.append(u)
+                prev = u
+                j += 4
+            else:
+                break
+        if len(seq) >= 2 and len(seq) > len(best):
+            best = seq
+        i += 4
+    return best
+
+
 def _decode_caption_payload(b64: str | None) -> dict:
     """解码字幕二进制（FormattedTextData，base64）。
     结构为 PR 内部序列化：magic D3\" + 布局常量 + 字体名(ASCII) + UTF-8 文本 + 样式浮点表。
@@ -980,9 +1004,11 @@ def _decode_caption_payload(b64: str | None) -> dict:
         font_size = round(font_size, 2)
     # run 级颜色（0..1 float RGB 三元组）
     colors = _extract_run_colors(b)
+    widths = _row_widths(b)
     return {"text": " ".join(texts) if texts else None, "font": font,
             "font_size": font_size, "style_floats": style_floats,
-            "colors": colors, "hue_byte": _extract_hue_byte(b), "run_sizes": run_sizes}
+            "colors": colors, "hue_byte": _extract_hue_byte(b), "run_sizes": run_sizes,
+            "row_widths": widths, "box_width": max(widths) if widths else None}
 
 
 def _caption_block_data(graph: LightGraph, item: Node) -> dict:

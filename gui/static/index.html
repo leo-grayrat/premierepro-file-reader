@@ -142,7 +142,7 @@ td.mono,td .mono{font-family:var(--font-mono);font-size:var(--text-xs)}
 .cap-mark.on{background:var(--color-accent);height:10px}
 .cap-panel .cap-time{position:absolute;top:8px;left:10px;font-size:var(--text-xs);color:var(--color-muted);font-family:var(--font-mono)}
 .cap-panel .cap-no{position:absolute;top:8px;right:10px;font-size:var(--text-xs);color:var(--color-muted)}
-.cap-guide{position:absolute;left:0;right:0;border-top:1px dashed var(--color-rule);font-size:10px;color:var(--color-neutral);padding-left:8px;pointer-events:none}
+.cap-box{position:absolute;border:1px dashed rgba(255,255,255,.35);border-radius:4px;pointer-events:none;transform:translate(-50%,-50%)}
 
 /* — 拖拽层 — */
 #dropzone{position:fixed;inset:0;background:oklch(20% 0.02 262 / .9);display:none;align-items:center;justify-content:center;z-index:99;border:2px dashed var(--color-accent);font-size:var(--text-lg);color:var(--color-accent);cursor:pointer;font-family:var(--font-display);font-weight:600}
@@ -393,7 +393,7 @@ function collectTextLayers(m){
           const tl=c.text_layer;
           if(tl&&tl.text!=null){
             out.push({kind:'大字幕', seq:seq.name, start_s:c.start_s, end_s:c.end_s, text:tl.text, font:tl.font, font_size:tl.font_size, run_sizes:tl.run_sizes,
-                      position:c.motion?c.motion.position:null, scale:c.motion?c.motion.scale:null, color:tl.color});
+                      position:c.motion?c.motion.position:null, scale:c.motion?c.motion.scale:null, color:tl.color, box_width:tl.box_width, row_widths:tl.row_widths});
           }
         }
       }
@@ -434,6 +434,7 @@ function renderCaptions(){
     +`<div class="cap-time" id="capTime">${sel?(fmtS(sel.start_s)+' → '+fmtS(sel.end_s)):'—'}</div>`
     +`<div class="cap-no">第 ${capIdx+1}/${items.length} 条 · ${sel?esc(sel.kind):''}</div>`
     +`<div class="cap-text" id="capText" style="font-family:${fontStack(sel&&sel.font)};font-size:${fsz}px;color:${sel&&sel.color?esc(sel.color):'#fff'};${capPosStyle(sel)}">${sel?esc(sel.text||'（空字幕）'):'—'}</div>`
+    +`${sel&&sel.box_width?`<div class="cap-box" id="capBox" style="${capPosStyle(sel)}width:${(Math.min(sel.box_width,1900)/1920*100).toFixed(2)}%;height:${Math.max(18,((sel.run_sizes&&sel.run_sizes.length?sel.run_sizes.length:1)*(sel.font_size||100)*0.5).toFixed(0))}px" title="文本框 约${sel.box_width}px 宽 × ${(sel.run_sizes&&sel.run_sizes.length?sel.run_sizes.length:1)}行"></div>`:''}`
     +`<div class="cap-bar"><i id="capProg"></i></div>${marks}</div>`
     +`<div class="row" style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center"><button class="ghost" id="capPrev">⏮ 上一条</button><button id="capPlay">▶ 播放</button><button class="ghost" id="capNext">下一条 ⏭</button><span class="muted" style="font-size:12px">点击表格行选中；字幕轨=底部居中(默认)；<b>大字幕按 Motion 实际位置渲染</b>；颜色 白色(未检出，推测默认) · 描边 黑边模拟</span></div>`
     +`<p class="hint">字体映射与安装状态：${fontBadge||'—'}${missing.length?`<br>⚠ 以下字体本机未安装（映射表也无匹配），自动回退：${missing.map(esc).join('、')}`:''} · PR 内部名→系统族名经 /api/fonts 官方清单+归一化规则自动匹配</p></div>`;
@@ -490,7 +491,16 @@ function selectCap(i){
     capText.textContent=(x&&x.text)||'（空字幕）';
   }
   const capTime=$('#capTime');if(capTime)capTime.textContent=(x&&x.start_s!=null)?(fmtS(x.start_s)+' → '+fmtS(x.end_s)):'—';
-  const capNo=document.querySelector('.cap-no');if(capNo)capNo.textContent=`第 ${i+1}/${items.length} 条 · ${x?x.kind:''}`;
+    const capNo=document.querySelector('.cap-no');if(capNo)capNo.textContent=`第 ${i+1}/${items.length} 条 · ${x?x.kind:''}`;
+  // 文本框同步
+  const capBox=document.querySelector('#capBox');
+  if(capBox){
+    if(x&&x.box_width){
+      capBox.style.cssText=capPosStyle(x)+`width:${(Math.min(x.box_width,1900)/1920*100).toFixed(2)}%;height:${Math.max(18,((x.run_sizes&&x.run_sizes.length?x.run_sizes.length:1)*(x.font_size||100)*0.5).toFixed(0))}px`;
+    } else {
+      capBox.remove();
+    }
+  }
   document.querySelectorAll('.cap-mark').forEach((m,j)=>m.classList.toggle('on',j===i));
 }
 
