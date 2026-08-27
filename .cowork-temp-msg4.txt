@@ -1,1 +1,0 @@
-﻿GUI审阅工具(gui/): 序列时间线/素材池/字幕/标记/转场/标签色6个页签，只读；MCP新增listMarkers/getTransitions；fps精度修正；schema扩充
