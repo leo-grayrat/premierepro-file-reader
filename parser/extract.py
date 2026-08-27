@@ -384,7 +384,7 @@ def _fps(group_node: Node) -> float | None:
     if not fr:
         return None
     try:
-        return round(TICKS_PER_SECOND / int(fr), 6)
+        return round(TICKS_PER_SECOND / int(fr), 3)
     except (ValueError, ZeroDivisionError):
         return None
 

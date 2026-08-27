@@ -28,9 +28,12 @@ premierepro-file-reader/
 │   ├── analyze.py       # 多样本差分分析(通式验证)
 │   └── unpack_prproj.py # 解压+dump 节点清单(诊断)
 ├── mcp_server/    # 本地 MCP 服务（stdio，纯标准库）
-│   ├── server.py        # 5 个领域工具
+│   ├── server.py        # 7 个领域工具
 │   └── test_client.py   # 冒烟测试客户端
-├── schema/        # shema.json: 元素/ClassID → 语义角色映射表
+├── gui/           # 本地审阅 GUI（只读，纯标准库）
+│   ├── server.py        # 启动: python gui/server.py → http://127.0.0.1:8790
+│   └── static/index.html # 单页前端（序列/素材/字幕/标记/转场/标签色）
+├── schema/        # schema.json: 元素/ClassID → 语义角色映射表
 ├── docs/          # writeback.md 写回可行性报告
 ├── examples/      # 真实 .prproj 样本（只读，git 忽略，不提交）
 ├── output/        # 解析产物输出目录（git 忽略）
@@ -52,8 +55,10 @@ premierepro-file-reader/
 4. ✅ 正式解析器（extract.py）：流式扫描 + 引用图重建 → 结构化 JSON
 5. ✅ 多样本差分分析：13 个样本验证通式
 6. ✅ schema/schema.json 映射表（ClassID/Version 容错）
-7. ✅ MCP 服务（getProjectState/listSequences/listTracks/findClip/getCaptions）
+7. ✅ MCP 服务（getProjectState/listSequences/listTracks/findClip/getCaptions/listMarkers/getTransitions）
 8. ✅ 写回可行性报告（docs/writeback.md）
+9. ✅ 语义扩展：转场/标记/效果/标签色提取
+10. ✅ 本地审阅 GUI（只读，gui/）
 
 ## 用法
 
@@ -65,6 +70,9 @@ python parser/extract.py examples/国防/nd.prproj --report
 python mcp_server/server.py
 # 冒烟测试
 python mcp_server/test_client.py <样本.prproj>
+
+# 审阅 GUI（浏览器打开 http://127.0.0.1:8790）
+python gui/server.py
 ```
 
 ## Python 环境

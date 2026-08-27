@@ -90,6 +90,24 @@ TOOLS = [
             "required": ["file"],
         },
     },
+    {
+        "name": "listMarkers",
+        "description": "获取工程标记：时间（秒）、类型（Comment/Chapter...）、ID。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"file": {"type": "string"}},
+            "required": ["file"],
+        },
+    },
+    {
+        "name": "getTransitions",
+        "description": "获取转场列表：名称/匹配名/入出点/所属序列轨道。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"file": {"type": "string"}},
+            "required": ["file"],
+        },
+    },
 ]
 
 
@@ -152,6 +170,12 @@ def handle_tool(name: str, args: dict) -> dict:
     if name == "getCaptions":
         m = _model(args["file"])
         return {"captions": m["captions"], "count": m["stats"]["caption_count"]}
+    if name == "listMarkers":
+        m = _model(args["file"])
+        return {"markers": m["markers"], "count": m["stats"]["marker_count"]}
+    if name == "getTransitions":
+        m = _model(args["file"])
+        return {"transitions": m["transitions"], "count": m["stats"]["transition_count"]}
     raise ValueError(f"未知工具: {name}")
 
 

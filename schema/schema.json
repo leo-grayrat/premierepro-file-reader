@@ -31,6 +31,13 @@
     "VideoTransitionTrackItem": "transition.video",
     "AudioTransitionTrackItem": "transition.audio",
     "TranscriptClip": "caption.transcript",
+    "Marker": "markers.entry",
+    "DVAMarker": "markers.payload_json",
+    "VideoFilterComponent": "effects.video_component",
+    "AudioFilterComponent": "effects.audio_component",
+    "ComponentOwner": "effects.owner",
+    "asl.clip.label.name": "labels.name",
+    "asl.clip.label.color": "labels.color_int",
     "Markers": "markers",
     "ClipLoggingInfo": "clip_logging_info",
     "VideoMediaSource": "media_source.video",
@@ -75,6 +82,7 @@
   },
   "known_limitations": {
     "caption_text_not_in_file": "字幕正文文本不存储在 .prproj 内（存放于媒体资产/独立 transcript 文件），仅可提取时间码与引用关系",
-    "classid_version_unknown": "未知 ClassID/Version 应降级为 _raw 保留原始信息，不中止解析（实测样本组合数 25~94，映射表可按需扩充）"
+    "classid_version_unknown": "未知 ClassID/Version 应降级为 _raw 保留原始信息，不中止解析（实测样本组合数 25~94，映射表可按需扩充）",
+    "marker_payload_note": "标记信息存于 DVAMarker 的 JSON 载荷（mStartTime.ticks / mType / mMarkerID），已解析；标记与序列/素材归属关系暂未提取"
   }
 }
