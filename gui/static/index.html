@@ -309,7 +309,8 @@ function renderTimeline(){
           const src=srcObj(c.source_ref), sname=src?src.name:'';
           if(q&&![sname,c.start_tc,c.end_tc].join(' ').toLowerCase().includes(q)) continue;
           const mo=c.motion? (c.motion.position? posPct(c.motion.position):'') + (c.motion.scale!=null?(' 缩放'+ +c.motion.scale+'%'):'') : null;
-          out+=`<tr><td>${esc(c.index)}</td><td>${esc(t.kind)}</td><td>${sname?`<span class="link" onclick="openPath('${esc(src.media_path||'')}')">${esc(sname)}</span>`:'<span class="muted">('+esc(c.source_kind||'')+')</span>'}</td><td class="mono">${fmtTc(c.start_tc)}</td><td class="mono">${fmtTc(c.end_tc)}</td><td>${fmtD(c.duration_s)}</td><td class="muted" style="font-size:12px">${mo||'—'}</td><td>${(c.effects||[]).length}</td></tr>`;
+          const tl2=c.text_layer||null;
+          out+=`<tr><td>${esc(c.index)}</td><td>${esc(t.kind)}</td><td>${sname?`<span class="link" onclick="openPath('${esc(src.media_path||'')}')">${esc(sname)}</span>`:'<span class="muted">('+esc(c.source_kind||'')+')</span>'}` + (tl2?`<div class="muted" style="font-size:11px" title="视频轨文本层 · ${esc(tl2.font||'')} ${esc(tl2.font_size??'')}">█ 大字幕: ${esc((tl2.text||'').slice(0,40))}</div>`:'') + `</td><td class="mono">${fmtTc(c.start_tc)}</td><td class="mono">${fmtTc(c.end_tc)}</td><td>${fmtD(c.duration_s)}</td><td class="muted" style="font-size:12px">${mo||'—'}</td><td>${(c.effects||[]).length}</td></tr>`;
         }
         for(const tr of t.transitions||[]){
           if(q&&!(tr.display_name||'').toLowerCase().includes(q)) continue;
@@ -351,8 +352,9 @@ function renderTlviz(){
           const w=Math.max((c.duration_s||0)*S,0.6), l=(c.start_s||0)*S;
           const col=trackColors()[t.kind]||trackColors().data;
           const isCap=t.kind==='caption';
-          const lbl=isCap?(capMap[c.object_id]||''):srcName(c.source_ref);
-          out+=`<div class="tl-clip" style="left:${l}%;width:${w}%;background:${hexA(col,0.27)};border-color:${col}" title="${esc(isCap?('字幕: '+(capMap[c.object_id]||'—')):(srcName(c.source_ref)+' '+fmtTc(c.start_tc)+' → '+fmtTc(c.end_tc)+' ('+fmtD(c.duration_s)+')'))}">${esc((lbl||'').slice(0,16))}</div>`;
+          const tl3=c.text_layer||null;
+          const lbl=isCap?(capMap[c.object_id]||''):(tl3&&tl3.text?tl3.text:srcName(c.source_ref));
+          out+=`<div class="tl-clip" style="left:${l}%;width:${w}%;background:${hexA(col,0.27)};border-color:${col}" title="${esc(isCap?('字幕: '+(capMap[c.object_id]||'—')):(srcName(c.source_ref)+' '+fmtTc(c.start_tc)+' → '+fmtTc(c.end_tc)+' ('+fmtD(c.duration_s)+')'+(tl3?(' | 大字幕: '+tl3.text):'')))}">${esc((lbl||'').slice(0,16))}</div>`;
         }
         for(const tr of t.transitions||[]){
           out+=`<div class="tl-trans" style="left:${(tr.start_s||0)*S}%" title="${esc(tr.display_name)} ${fmtTc(tr.start_tc)}→${fmtTc(tr.end_tc)}">◆</div>`;
@@ -561,8 +563,14 @@ window.addEventListener('drop',e=>{
 
 dz.onclick=()=>{dz.classList.remove('on');$('#fileinput').click();};
 
+function fetchRetry(url, tries=4, delay=800){
+  return fetch(url).then(r=>r.json()).catch(()=>{
+    if(tries<=1) throw new Error(url+' failed');
+    return new Promise(res=>setTimeout(res, delay)).then(()=>fetchRetry(url, tries-1, delay*1.5));
+  });
+}
 fetchFontDB().then(()=>{ if(state.model&&state.tab==='captions') render(); });
-fetch('/api/samples').then(r=>r.json()).then(j=>{
+fetchRetry('/api/samples').then(j=>{
   const sel=$('#samples');
   for(const s of (j.samples||[])){const o=document.createElement('option');o.value=s;o.textContent=s;sel.appendChild(o);}
   const bar=$('#samplesbar');

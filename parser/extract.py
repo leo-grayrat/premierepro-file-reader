@@ -306,6 +306,7 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
                             "source_kind": src_node.tag if src_node else None,
                             "effects": _extract_effects(graph, item_node),
                             "motion": _clip_motion(graph, item_node),
+                            "text_layer": _clip_text_layer(graph, item_node),
                         })
                     elif item_node.tag in TRANSITION_TAGS:
                         start = ticks_to_seconds(_first(item_node.find_leaves("Start")))
@@ -478,7 +479,7 @@ def _content_note(kind: str | None) -> str | None:
     if kind == "生成字幕":
         return "字幕源素材：正文文本解码于「字幕」页签（Block/FormattedTextData），此素材本身不含文本"
     if kind == "生成图形":
-        return "生成图形：.prproj 内无内嵌文本（图形内容存于 PR 渲染资产/素材本体），时间线剪辑可查看效果链"
+        return "生成图形：文本不在素材内，存于时间线剪辑的文本层（AE.ADBE Text，见序列时间线「大字幕」列）"
     return None
 
 
@@ -628,6 +629,37 @@ def _clip_motion(graph: LightGraph, item_node: Node) -> dict | None:
                 nxt.append(t)
         frontier = nxt
     return motion
+
+
+def _clip_text_layer(graph: LightGraph, item_node: Node) -> dict | None:
+    """视频轨文本层（大字幕/标题）：AE.ADBE Text 滤镜 → 源文本参数(StartKeyframeValue=FormattedTextData base64) → 解码。"""
+    seen: set[int] = set()
+    frontier = [item_node]
+    for _ in range(8):
+        nxt: list[Node] = []
+        for n in frontier:
+            if id(n) in seen:
+                continue
+            seen.add(id(n))
+            for tag, ref, kind in n.find_refs():
+                t = graph.resolve_ref(ref, kind)
+                if t is None:
+                    continue
+                mn = _first(t.find_leaves("MatchName"))
+                if mn == "AE.ADBE Text" or (mn or "").endswith(".Text"):
+                    for _t2, _r2, _k2 in t.find_refs():
+                        pn = graph.resolve_ref(_r2, _k2)
+                        if pn is None:
+                            continue
+                        if _first(pn.find_leaves("Name")) == "源文本":
+                            b64 = _first(pn.find_leaves("StartKeyframeValue"))
+                            if b64:
+                                d = _decode_caption_payload(b64)
+                                if d.get("text") or d.get("font"):
+                                    return d
+                nxt.append(t)
+        frontier = nxt
+    return None
 
 
 def _extract_effects(graph: LightGraph, item_node: Node, max_hops: int = 6, limit: int = 20) -> list[dict]:
