@@ -3,21 +3,16 @@
 本项目为本地创作软件（第一阶段：Adobe Premiere Pro）建立一层 AI 可可靠调用的接口，
 让模型能理解并操作真实存在的本地创作工程，而非只能在软件外部重新生成。
 
-## 核心目标
+**两个交付物**：
 
-- 解析 `.prproj`（本质是 gzip 包裹的 XML），提取真实工程语义。
-- 输出结构化 JSON（项目 → 序列 → 轨道 → 剪辑，以及字幕 / 标记 / 效果等）。
-- 封装成本地 Python MCP 服务，暴露领域工具：
-  `getProjectState` / `listSequences` / `listTracks` / `findClip` / `getCaptions`。
+1. **MCP 服务**（`mcp_server/`，stdio，9 个工具）：`getProjectState / listSequences / listTracks /
+   findClip / getCaptions / listMarkers / getTransitions / getTextLayers / getMediaAssets`
+2. **网页审阅 GUI**（`gui/`，只读浏览器端）：`http://127.0.0.1:8790` —— 序列时间线 / 时间线图 /
+   素材池（即时缩略图）/ 字幕预览（字体·字号·颜色·位置·文本框·播放）/ 标记 / 转场 / 标签色，
+   Hallmark 设计（Premiere 风格）
 
-## 四层干预架构
-
-本项目只做 **L0 离线文件解析**，其余供后续阶段参考：
-
-- **L0 离线文件解析**：直接读 / 解 `.prproj`（零运行时依赖、不碰 Adobe 云）。
-- **L1 应用内脚本桥**：ExtendScript / CEP / UXP 常驻桥（暂缓）。
-- **L2 GUI 自动化**：UIA / AutoHotkey（易碎，仅兜底）。
-- **L3 C++ SDK**：成本最高（暂缓）。
+> 四层干预架构（L0 文件解析 / L1 脚本桥 / L2 GUI 自动化 / L3 SDK）中，L1–L3 不属于当前范围，
+> 本项目只做 **L0 离线文件解析**：直接读解 `.prproj`（gzip 包裹的 XML），零第三方依赖、不碰 Adobe 云。
 
 ## 目录结构
 
@@ -28,66 +23,69 @@ premierepro-file-reader/
 │   ├── fontmap.py       # 字体名通用解析(PR内部名→系统族名)
 │   ├── analyze.py       # 多样本差分分析(通式验证)
 │   └── unpack_prproj.py # 解压+dump 节点清单(诊断)
-├── mcp_server/    # 本地 MCP 服务（stdio，纯标准库）
-│   ├── server.py        # 9 个领域工具(含 getTextLayers/getMediaAssets)
-│   └── test_client.py   # 冒烟测试客户端
-├── gui/           # 本地审阅 GUI（只读，纯标准库）
-│   ├── server.py        # 启动: python gui/server.py → http://127.0.0.1:8790
-│   └── static/index.html # 单页前端（序列/素材/字幕/标记/转场/标签色）
+├── mcp_server/    # 本地 MCP 服务（stdio，纯标准库，9 工具）
+├── gui/           # 本地审阅 GUI（server.py + static/index.html）
 ├── schema/        # schema.json: 元素/ClassID → 语义角色映射表
-├── docs/          # writeback.md 写回可行性报告
-├── examples/      # 真实 .prproj 样本（只读，git 忽略，不提交）
+├── docs/          # writeback.md / fonts.md
+├── examples/      # 真实 .prproj 样本（只读，git 忽略）
 ├── output/        # 解析产物输出目录（git 忽略）
 └── README.md
 ```
 
-## 硬性约束
+## 功能一览（已全部实现并验证）
 
-- 样本文件（`examples/`）**只读**：不移动、不删除、不改写；解析产物写到 `output/`。
-- 不依赖 Adobe 云 / 正版账户，全本地、离线、免费。
-- L0 写回（改完再压回 `.prproj`）有版本兼容风险，本阶段**不做可靠写回**（详见 docs/writeback.md）。
-- 所有改动只在当前仓库内进行，不动系统 / 软件安装目录。
+- 工程解析：序列/轨道/剪辑/素材/效果/转场/标记/标签色 → 结构化 JSON
+- 素材属性：类型识别（视频/图像/音频/生成图形/生成字幕）、分辨率、帧率、时长、编码、路径
+- 字幕（字幕轨 + 视频轨大字幕）：文本、字体、字号（run 级）、颜色、位置、文本框、播放预览
+- 图片/视频/音频即时缩略图（ffmpeg 按需抽取，不预生成、不落盘）
+- 字体名通用解析：PR 内部名（FontName）→ 系统族名（AdobeFnt22.lst 官方清单 + name table + 归一化规则）
+- GUI：Hallmark「Premiere 暗室」主题、拖拽/双击打开工程、搜索过滤、时间线图、字幕预览面板
 
-## 开发推进（逐步确认）
+## 颜色逆向（金标准三段破译）
 
-1. ✅ 初始化仓库骨架（parser/、mcp_server/）+ .gitignore + README
-2. ✅ 解压脚本：识别 `.prproj` 为 gzip 流 → 解压 XML → dump 顶层节点清单
-3. ✅ 分析 dump，确认对象模型（序列 / 轨道 / 剪辑 / 字幕落在哪些节点）
-4. ✅ 正式解析器（extract.py）：流式扫描 + 引用图重建 → 结构化 JSON
-5. ✅ 多样本差分分析：13 个样本验证通式
-6. ✅ schema/schema.json 映射表（ClassID/Version 容错）
-7. ✅ MCP 服务（getProjectState/listSequences/listTracks/findClip/getCaptions/listMarkers/getTransitions）
-8. ✅ 写回可行性报告（docs/writeback.md）
-9. ✅ 语义扩展：转场/标记/效果/标签色提取
-10. ✅ 本地审阅 GUI（只读，gui/）
-11. ✅ 素材属性(分辨率/帧率/时长/编码/类型识别) + 字幕文本与字体解码(FormattedTextData)
-12. ✅ 字幕字号启发式解码(30/32/48) + 标题/图形文本识别(ArialMT) + 转场参数与邻接剪辑归属 + GUI 拖拽/双击/文件选择
-13. ✅ 转场滤镜参数(StartKeyframe值/边界/控制类型) + 字号档位确认(48默认/30/32/128大标题) + GUI 时间线图字幕块文本、转场参数列
-14. ✅ 字幕预览：16:9 画布按真实字体/字号渲染(白字描边/时间码/时间轴刻度/播放控制/行点击选中) + 表格文本按字体渲染 + emoji(Astral)解码修复
-15. ✅ 剪辑 Motion(位置/缩放, 89/213)提取 + 时间线位置列 + 字幕预览安全区参考线/样式说明/字体安装检测(未装→回退提示)
-16. ✅ 字体名映射研究(docs/fonts.md)：PR内部名→系统族名规律(PS名去MT/PSMT、family去空格、族名+字重缩写) + 本机实测映射(FONT_MAP: HYQiHei-GES→HYQiHei, HuayingMinchoOld→HuayingMincho Old, ArialMT→Arial) + 预览真实字体渲染(明朝/旗黑)
-17. ✅ 字体通用解析(parser/fontmap.py)：AdobeFnt22.lst 官方清单(FontName→FamilyName, 654条) + name table 扫描(5695族名) + 归一化规则(去空格/前缀/去后缀) → /api/fonts 接口，前端 resolveFont 通用匹配，FONT_MAP 仅保底
-18. ✅ Hallmark 重设计 GUI(Hallmark skill)：custom theme "Premiere 暗室"(OKLCH 深蓝灰+Pr蓝) · Map/Diagram 空间工作区(侧栏素材箱+主工作区+状态条) · Segoe UI+Consolas(后改 Adobe Clean) · 保留全部功能逻辑 · tokens.css+.hallmark/log.json
-19. ✅ 转场滤镜参数(StartKeyframe值/边界/控制类型) + 字号档位确认(48默认/30/32/128大标题) + GUI 时间线图字幕块文本、转场参数列
-20. ✅ 字体名映射研究(docs/fonts.md)：PR内部名→系统族名规律 + 通用解析引擎(parser/fontmap.py: AdobeFnt22.lst官方清单654条 + name table 5695族名 + 归一化规则 → /api/fonts)
-21. ✅ 大字幕解析：AE.ADBE Text 源文本参数(StartKeyframeValue=FormattedTextData同款base64) → 视频轨文本层; 46个文本层(片尾名单/大字标题)
-22. ✅ 解码净化：字形偏移表ASCII残留(4.0标记+纯ASCII限定/前缀清理 HC·AHLPT·DHL·B<@DH·A<@DH系) — 史纲/nd 全干净; 潟女DIY部误杀修复
-23. ✅ 字号金标准破解(六档5/20/33/50/66/100)：run样式段4.0后float=该run字号; 默认100不写字段; int(16/32/28)=布局; run_sizes逐行提取
-24. ✅ 颜色金标准破解(三点拟合0°/120°/300°)：色相字节(白16/0°192/120°188/300°176, 二次曲线f(H)=192-0.02H-0.000111H²) → HSL(100%,50%)→RGB; 史纲检出真实彩色(红#ff0000/蓝#2e00ff/黄#feff00/橙#ff6400)
-25. ✅ 文本框：行宽表提取(最长递减u32序列, max≈框宽1480px) + 预览虚线框渲染(宽/行高/位置) + 悬停尺寸
-26. ✅ 素材池即时预览图(/api/thumb)：ffmpeg按需抽取pipe不落盘(视频第1s帧/图像340px缩略/音频内嵌封面) + 内存缓存200条
-27. ✅ MCP新工具：getTextLayers(视频轨文本层) / getMediaAssets(素材资产) + build_captions补全新字段(run_sizes/colors/hue_byte/box_width/row_widths)
-28. ✅ PR真实界面字体：Adobe Clean 用户级安装(UX-Regular/Bold) + GUI font-family优先 Adobe Clean
+这是本轮最有意思的部分：.prproj 里字幕的颜色**不是**以常规 RGB/ARGB/浮点存储的，靠三个
+精心构造的「金标准样本工程」才把编码破译出来。
+
+### 破译过程
+
+1. **直觉怀疑 → 常规搜索全灭**：用户提示「颜色应该是用颜色码形式存储」。试遍 ARGB/RGBA 字节、
+   24 位色值、0..1 浮点三元组、YUV、hex 字符串——全都没有（那些形似 `FF FF 01 00` 的字节
+   后来证实是字形偏移表的假阳性）。
+2. **第一份金标准样本**：用户自制「颜色.prproj」——4 行字，颜色与文本同名（black/red/blue/green），
+   全默认 100 字号。与改色后的「副本」做逐字节 diff，发现改色时源文本块**新增了 104 字节**，
+   但里面只有 (1.0, 0.5, 0.5) 这类布局常量——仍不见颜色。
+3. **怀疑坐标错误 → 复用颜色二元组**：怀疑新增段里 (1.0, 0.5) 是通用布局(后来在史纲工程复现，
+   证实它确实不是颜色)。但发现**随颜色变化的字段**：同一位置的值随样本变化（白=16）。
+4. **第二、三份金标准样本**：请用户依次把 red 行改成 #FF00FF、#00FF00——三点出现：
+   0°(#FF0000)=192，120°(#00FF00)=188，300°(#FF00FF)=176。
+5. **拟合出二次曲线**：三点精确落在 `f(H) = 192 − 0.02H − 0.000111H²`（H 为色相角 0..360）：
+   - f(0)=192, f(120)=188, f(300)=176 —— 三值全中
+   - 反解：`H = (0.02 − √(0.0004 + 4×0.000111×(192−v))) / (2×0.000111)`
+6. **验证**：三份金标准全部还原 `#ff0000 / #00ff00 / #ff00ff`；白色（默认）=16（无色标记）。
+   反解出的色相角经 HSL(色相, 100%, 50%) → RGB 即得显示色。
+7. **工程应用**：史纲视频里用户见过的「红色和蓝色的字」终于现形——
+   检出 **红 #ff0000、蓝 #2e00ff、黄 #feff00、橙 #ff6400** 的真实文本对象！
+
+### 结论公式
+
+```
+色相字节 v（样式段 float 4.0 后的 u32，仅 100..192 有效；16=默认白）
+色相角 H°    = (0.02 − sqrt(0.0004 − 0.000444·(192 − v))) / 0.000222
+显示颜色     = HSL(H°/360, 1.0, 0.5) → #RRGGBB
+```
+
+> 注意：这是**三点拟合的经验公式**（非 PR 官方文档公式），已通过三份对照样本验证，
+> 更多手调色样本可继续校正曲线。
 
 ## 已知未完成 / 已知限制
 
-- **文本框精确尺寸（未做）**：框宽取自行宽表 max（近似，如 1480px）；框高=行数×字号×0.5（近似）；行距/内边距精确值未逆。字幕轨(Block)行宽表未提取（box_width=None）。精确框尺寸需再做「金标准」工程拟合。
-- **颜色模型为三点拟合**（0°/120°/300° 二次曲线），非 PR 官方公式；更多样本可校正。
-- **预览不还原视频画面内容**：画面内的红色/蓝色字（AI 素材像素）无法从 .prproj 提取（文本对象颜色已支持）。
-- **MCP getProjectState 返回完整 model（体积大）**：可按需裁剪（未做）。
-- **音频封面**：仅元数据内嵌封面可提取（无封面→占位）。
-- **写回（L0 反向写回 .prproj）**仍不做（版本兼容风险，见 docs/writeback.md）。
-- **MCP 服务端口/TLS**：stdio 仅本地；未做鉴权（Local only）。
+- **文本框精确尺寸（未做）**：框宽取自行宽表 max（近似，如 1480px）；框高=行数×字号×0.5（近似）；
+  行距/内边距未逆；字幕轨（Block）行宽表未提取。精确框尺寸需再做「金标准」工程拟合。
+- **颜色模型为三点拟合**（如上），非官方公式。
+- **画面像素内的红/蓝字无法从 .prproj 提取**（属于视频画面内容；文本对象颜色已支持）。
+- **MCP getProjectState** 返回完整 model（体积大，可按需裁剪）。
+- **音频封面**仅元数据内嵌可提取（无封面→占位）。
+- **写回（L0 反向写回 .prproj）不做**（版本兼容风险，见 docs/writeback.md）。
 
 ## 用法
 
@@ -95,16 +93,15 @@ premierepro-file-reader/
 # 解析某工程 → output/<名>.json + 可读状态报告
 python parser/extract.py examples/国防/nd.prproj --report
 
-# MCP 服务
+# MCP 服务（stdio）
 python mcp_server/server.py
-# 冒烟测试
 python mcp_server/test_client.py <样本.prproj>
 
-# 审阅 GUI（浏览器打开 http://127.0.0.1:8790）
-# 示例库双击打开；支持拖拽/选择本地 .prproj 上传解析（临时存入 output/uploads/，只读不写原文件）
+# 网页审阅 GUI → http://127.0.0.1:8790
+# 示例库双击打开；支持拖拽/选择 .prproj 上传解析（存 output/uploads/，只读不写原文件）
 python gui/server.py
 ```
 
 ## Python 环境
 
-- Python 3.10+，仅标准库（无第三方依赖）。
+- Python 3.10+，仅标准库（无第三方依赖；GUI 缩略图依赖系统 ffmpeg，可选）。
