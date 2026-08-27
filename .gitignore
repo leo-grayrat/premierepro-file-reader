@@ -1,0 +1,25 @@
+# ===== 样本工程文件：只读，绝不纳入版本控制 =====
+examples/
+
+# ===== 解析产物输出目录 =====
+output/
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ===== 编辑器 / 系统 =====
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ===== 日志 =====
+*.log
