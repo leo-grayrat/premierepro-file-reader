@@ -674,6 +674,7 @@ def _clip_text_layer(graph: LightGraph, item_node: Node) -> dict | None:
                             except (TypeError, ValueError):
                                 pass
                     if obj.get("text") or obj.get("font"):
+                        obj["color"] = _hue_byte_to_hex(obj.get("hue_byte"))
                         return obj
                 nxt.append(t)
         frontier = nxt
@@ -782,6 +783,47 @@ def _extract_run_colors(b: bytes) -> list[tuple[float, float, float]]:
         else:
             i += 1
     return colors
+
+
+def _extract_hue_byte(b: bytes) -> int | None:
+    """颜色色相字节：样式段 float 4.0 后的 u32（三点金标准拟合：白=16(无色)，
+    0°→192, 120°→188, 300°→176，二次曲线 f(H)=192-0.02H-0.000111H²）。
+    多 run 块取首个非 16 的彩色值（16=默认白）。"""
+    import struct
+    cands = []
+    i = 0
+    while True:
+        idx = b.find(b"\x00\x00\x80\x40", i)
+        if idx < 0:
+            break
+        if idx + 8 <= len(b):
+            u = struct.unpack_from("<I", b, idx + 4)[0]
+            if 100 <= u <= 192:  # 彩色域（拟合 176/188/192）；布局值 10/16/28/32 等远低于 100
+                cands.append(u)
+        i = idx + 4
+    for v in cands:
+        if v != 16:
+            return v
+    return cands[0] if cands else None
+
+
+def _hue_byte_to_hex(v: int | None) -> str | None:
+    """色相字节 -> HSL(色相,100%,50%) -> #RRGGBB；16=默认白。"""
+    if v is None:
+        return None
+    if v == 16:
+        return "#ffffff"
+    # 反解二次曲线 f(H)=192-0.02H-0.000111H² 求色相角 H°
+    a, b1, c = -0.000111, -0.02, 192 - v
+    disc = b1 * b1 - 4 * a * c
+    if disc < 0:
+        return None
+    hdeg = (-b1 - disc ** 0.5) / (2 * a)
+    hdeg = ((hdeg % 360) + 360) % 360
+    # HSL(hdeg, 100%, 50%) -> RGB
+    import colorsys
+    r, g, b = colorsys.hls_to_rgb(hdeg / 360.0, 0.5, 1.0)
+    return "#%02x%02x%02x" % (int(round(r * 255)), int(round(g * 255)), int(round(b * 255)))
 
 
 def _decode_caption_payload(b64: str | None) -> dict:
@@ -942,7 +984,7 @@ def _decode_caption_payload(b64: str | None) -> dict:
     colors = _extract_run_colors(b)
     return {"text": " ".join(texts) if texts else None, "font": font,
             "font_size": font_size, "style_floats": style_floats,
-            "colors": colors}
+            "colors": colors, "hue_byte": _extract_hue_byte(b)}
 
 
 def _caption_block_data(graph: LightGraph, item: Node) -> dict:
