@@ -375,7 +375,7 @@ function renderMedia(){
   rows.forEach((x,i)=>{
     const res=(x.resolution||'').split(',').filter((v,idx)=>idx>=2).join('x')||null;
     const props=[res?esc(res):'',x.fps?esc(x.fps)+'fps':'',x.duration_s?x.duration_s.toFixed(1)+'s':'',x.codec&&x.codec!=='4294967295'?('编码#'+esc(x.codec)):''].filter(Boolean).join(' · ');
-    out+=`<tr><td><span class="chip">${esc(x.kind||x.kind2||'素材')}</span></td><td>${esc(x.name)}${x.title&&x.title!==x.name?`<div class="muted">${esc(x.title)}</div>`:''}</td><td class="muted">${props||'—'}</td><td class="mono muted" title="${esc(x.media_path||'')}">${esc(x.media_path||'—')}</td><td>${x.media_path&&x.media_path!=='None'&&!(x.media_path||'').match(/^\d+$/)?`<button class="ghost small" onclick="openPath('${esc(x.media_path)}')">打开</button>`:''}</td></tr>`;
+    out+=`<tr><td><span class="chip">${esc(x.kind||x.kind2||'素材')}</span></td><td>${esc(x.name)}${x.title&&x.title!==x.name?`<div class="muted">${esc(x.title)}</div>`:''}${x.content_note?`<div class="muted" style="font-size:11px">${esc(x.content_note)}</div>`:''}</td><td class="muted">${props||'—'}</td><td class="mono muted" title="${esc(x.media_path||'')}">${esc(x.media_path||'—')}</td><td>${x.media_path&&x.media_path!=='None'&&!(x.media_path||'').match(/^\d+$/)?`<button class="ghost small" onclick="openPath('${esc(x.media_path)}')">打开</button>`:''}</td></tr>`;
   });
   out+=`</table></div>`; $('#content').innerHTML=rows.length?out:'<p class="hint">无匹配素材</p>';
 }

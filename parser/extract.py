@@ -463,12 +463,23 @@ def build_media(graph: LightGraph) -> dict:
         if n.tag == "MasterClip" and n.object_uid:
             name = _first(n.find_leaves("Name"))
             d = _media_details(graph, n)
+            d["content_note"] = _content_note(d.get("kind"))
             masters.append({"uid": n.object_uid, "name": name, **d})
         elif n.tag == "SubClip" and n.object_id:
             name = _first(n.find_leaves("Name"))
             d = _media_details(graph, n)
+            d["content_note"] = _content_note(d.get("kind"))
             subs.append({"object_id": n.object_id, "name": name, **d})
     return {"master_clips": masters, "sub_clips": subs}
+
+
+def _content_note(kind: str | None) -> str | None:
+    """生成类素材的说明：字幕/图形在 .prproj 内的文本存储情况（已全面探测，如实标注）。"""
+    if kind == "生成字幕":
+        return "字幕源素材：正文文本解码于「字幕」页签（Block/FormattedTextData），此素材本身不含文本"
+    if kind == "生成图形":
+        return "生成图形：.prproj 内无内嵌文本（图形内容存于 PR 渲染资产/素材本体），时间线剪辑可查看效果链"
+    return None
 
 
 def _media_kind(path: str | None, title: str | None) -> str:
