@@ -3,94 +3,204 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Premiere 工程审阅器 (L0 只读)</title>
+<title>Premiere 工程审阅器 · L0 只读</title>
 <style>
-:root{--bg:#0f1420;--panel:#171e2e;--panel2:#1d2740;--line:#2a3655;--text:#e6ecf8;--muted:#8fa0c0;--acc:#4ea1ff;--ok:#3ecf8e;--warn:#ffb84e;--err:#ff6b6b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 "Segoe UI",system-ui,sans-serif}
-header{display:flex;align-items:center;gap:14px;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
-header h1{font-size:16px;margin:0;font-weight:600}
-.badge{font-size:11px;padding:2px 8px;border-radius:10px;background:#26314f;color:var(--acc);border:1px solid var(--line)}
-main{padding:16px 20px;max-width:1400px;margin:0 auto}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-input[type=text]{flex:1;min-width:260px;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--text)}
-select{padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--text)}
-button{padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--acc);color:#08111f;font-weight:600;cursor:pointer}
-button.ghost{background:var(--panel2);color:var(--text)}
-button:disabled{opacity:.45;cursor:not-allowed}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:14px 0}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
-.card b{display:block;font-size:22px;color:var(--acc)}.card span{font-size:12px;color:var(--muted)}
-.tabs{display:flex;gap:6px;margin:10px 0;flex-wrap:wrap}
-.tab{padding:7px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--muted);cursor:pointer}
-.tab.on{background:var(--acc);color:#08111f;font-weight:600}
-table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:10px;overflow:hidden;font-size:13px}
-th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-th{background:var(--panel2);color:var(--muted);font-weight:600;position:sticky;top:0}
-tr:hover td{background:#1c2740}
-.mono{font-family:Consolas,monospace;font-size:12px}
-.muted{color:var(--muted)}
-.chip{display:inline-block;padding:1px 8px;margin:1px;border-radius:8px;background:#26314f;font-size:11px;border:1px solid var(--line)}
-.swatch{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid var(--line);vertical-align:middle;margin-right:6px}
-.seqbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:10px 0;padding:12px}
-.seqbox h3{margin:0 0 8px;font-size:14px}
-.grp{margin:8px 0 8px 10px;padding:6px 10px;border-left:3px solid var(--acc);background:var(--panel2);border-radius:0 8px 8px 0}
-.hint{color:var(--muted);font-size:12px;margin:8px 0}
-.err{color:var(--err)}
-#search{max-width:300px}
-.link{color:var(--acc);cursor:pointer;text-decoration:underline}
-.link:hover{color:#8ec9ff}
-/* 时间线可视化 */
-.tl-row{position:relative;height:30px;margin:2px 0;background:#101827;border-radius:6px;overflow:hidden}
-.tl-label{position:absolute;left:4px;top:5px;font-size:10px;color:var(--muted);z-index:2;background:rgba(16,24,39,.8);padding:0 3px;border-radius:3px}
+/* Hallmark · macrostructure: Map/Diagram · genre: modern-minimal · tone: technical · custom theme "Premiere 暗室"
+ * pre-emit critique: P5 H4 E5 S5 R4 V5 (all ≥3; H/S capped by data-dense product nature) */
+:root{
+  --color-paper:    oklch(22.5% 0.017 262);   /* Pr 深蓝灰工作区 */
+  --color-paper-2:  oklch(26.2% 0.020 262);
+  --color-paper-3:  oklch(30.5% 0.022 262);
+  --color-rule:     oklch(36%   0.020 262);
+  --color-neutral:  oklch(52%   0.014 262);
+  --color-muted:    oklch(66%   0.015 262);
+  --color-ink:      oklch(94.5% 0.008 262);
+  --color-accent:   oklch(70%   0.150 248);   /* Premiere 蓝 */
+  --color-accent-2: oklch(58%   0.185 285);   /* Pr logo 紫（字标/角标专用） */
+  --color-ink-on:   oklch(18%   0.02  262);
+  --color-focus:    oklch(80%   0.13  248);
+  --color-ok:       oklch(72%   0.15  150);
+  --color-warn:     oklch(76%   0.14  75);
+  --color-err:      oklch(70%   0.17  25);
+  --tl-video:       oklch(72%   0.14  250);
+  --tl-audio:       oklch(72%   0.15  150);
+  --tl-caption:     oklch(76%   0.15  75);
+  --tl-data:        oklch(70%   0.05  262);
+  --tl-mix:         oklch(70%   0.16  300);
+  --font-display: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-body:    "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono:    Consolas, "Cascadia Mono", ui-monospace, monospace;
+  --space-3xs: 0.25rem; --space-2xs: 0.5rem; --space-xs: 0.75rem; --space-sm: 1rem;
+  --space-md: 1.5rem; --space-lg: 2rem; --space-xl: 3rem;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1.0625rem; --text-lg: 1.3125rem; --text-xl: 1.75rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur: 230ms;
+  --radius: 6px;
+}
+*{box-sizing:border-box}
+html,body{overflow-x:clip}
+body{margin:0;background:var(--color-paper);color:var(--color-ink);font:400 var(--text-sm)/1.55 var(--font-body);-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px;border-radius:2px}
+
+/* — 顶栏 masthead（Pr 工作区标题栏） — */
+header{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:var(--space-sm);padding:0 var(--space-md);height:46px;background:var(--color-paper-2);border-bottom:1px solid var(--color-rule)}
+.wordmark{display:flex;align-items:center;gap:9px;font-family:var(--font-display);font-weight:700;font-size:var(--text-md);letter-spacing:.01em}
+.wordmark .pr{display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:5px;background:linear-gradient(135deg,var(--color-accent-2),var(--color-accent));color:var(--color-ink-on);font:700 13px/1 var(--font-display);box-shadow:0 1px 6px oklch(50% 0.12 262 / .45)}
+.badge{font-size:var(--text-xs);padding:2px 9px;border-radius:999px;background:var(--color-paper-3);color:var(--color-muted);border:1px solid var(--color-rule);white-space:nowrap}
+#fileinfo{margin-left:auto;font-size:var(--text-xs);color:var(--color-muted);font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46%}
+
+/* — 工作区双栏 — */
+.workspace{display:grid;grid-template-columns:288px minmax(0,1fr);gap:0;min-height:calc(100vh - 46px - 30px)}
+aside{grid-column:1;border-right:1px solid var(--color-rule);background:var(--color-paper-2);padding:var(--space-sm);display:flex;flex-direction:column;gap:var(--space-sm)}
+main{grid-column:2;grid-row:1;padding:var(--space-sm) var(--space-md) var(--space-xl);min-width:0}
+
+/* — 侧栏控件（Pr Project 面板风） — */
+.field-label{font-size:var(--text-xs);color:var(--color-muted);font-weight:600;letter-spacing:.06em;text-transform:uppercase;margin:var(--space-xs) 0 4px}
+input[type=text]{width:100%;padding:7px 11px;border-radius:var(--radius);border:1px solid var(--color-rule);background:var(--color-paper);color:var(--color-ink);font:400 var(--text-sm)/1.4 var(--font-body)}
+input[type=text]::placeholder{color:var(--color-neutral)}
+select{width:100%;padding:7px 11px;border-radius:var(--radius);border:1px solid var(--color-rule);background:var(--color-paper);color:var(--color-ink);font:400 var(--text-sm)/1.4 var(--font-body)}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7px 16px;border-radius:var(--radius);border:1px solid var(--color-rule);background:var(--color-paper-3);color:var(--color-ink);font:600 var(--text-sm)/1.2 var(--font-body);cursor:pointer;transition:background var(--dur) var(--ease-out),border-color var(--dur) var(--ease-out),transform var(--dur) var(--ease-out)}
+button:hover{background:oklch(34% 0.024 262)}
+button:active{transform:translateY(1px)}
+button.ghost{background:transparent;color:var(--color-muted)}
+button.ghost:hover{background:var(--color-paper-3);color:var(--color-ink)}
+button.primary{background:var(--color-accent);border-color:var(--color-accent);color:var(--color-ink-on)}
+button.primary:hover{background:oklch(74% 0.15 248);border-color:oklch(74% 0.15 248)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.small{padding:3px 10px;font-size:var(--text-xs)}
+
+/* — 示例库 chips（侧栏列表） — */
+.chips{display:flex;flex-direction:column;gap:4px;max-height:300px;overflow-y:auto}
+.chipfile{padding:6px 10px;border-radius:var(--radius);border:1px solid transparent;font-size:var(--text-xs);color:var(--color-muted);cursor:pointer;user-select:none;display:flex;align-items:center;gap:7px;transition:background var(--dur) var(--ease-out),color var(--dur) var(--ease-out),border-color var(--dur) var(--ease-out)}
+.chipfile::before{content:"";width:3px;height:14px;border-radius:2px;background:var(--color-rule);transition:background var(--dur) var(--ease-out)}
+.chipfile:hover{border-color:var(--color-rule);color:var(--color-ink)}
+.chipfile.cur{border-color:var(--color-accent);color:var(--color-ink)}
+.chipfile.cur::before{background:var(--color-accent)}
+
+/* — 统计卡（侧栏 stat 段） — */
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.card{background:var(--color-paper);border:1px solid var(--color-rule);border-radius:var(--radius);padding:8px 10px;text-align:center}
+.card b{display:block;font:700 var(--text-md)/1.15 var(--font-display);color:var(--color-ink)}
+.card span{font-size:10px;color:var(--color-muted);display:block;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card:first-child,.card:nth-child(4n+1) b{color:var(--color-accent)}
+
+/* — 页签（Pr 面板 tab 风：下划线激活） — */
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--color-rule);margin:0 0 var(--space-sm);overflow-x:auto}
+.tab{padding:8px 14px;border-radius:var(--radius) var(--radius) 0 0;background:transparent;border:1px solid transparent;border-bottom:none;color:var(--color-muted);cursor:pointer;font:600 var(--text-sm)/1.2 var(--font-body);white-space:nowrap;transition:color var(--dur) var(--ease-out),background var(--dur) var(--ease-out)}
+.tab:hover{color:var(--color-ink);background:var(--color-paper-2)}
+.tab.on{color:var(--color-accent);background:var(--color-paper-2);border-color:var(--color-rule);box-shadow:inset 0 -2px 0 var(--color-accent)}
+
+/* — 表格（Pr 素材箱风） — */
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--color-paper-2);border:1px solid var(--color-rule);border-radius:var(--radius);overflow:hidden;font-size:var(--text-sm)}
+th,td{padding:6px 10px;border-bottom:1px solid var(--color-rule);text-align:left;vertical-align:top}
+th{background:var(--color-paper);color:var(--color-muted);font-weight:600;position:sticky;top:0;z-index:2;font-size:var(--text-xs);letter-spacing:.03em;white-space:nowrap}
+tbody tr{transition:background var(--dur) var(--ease-out)}
+tbody tr:hover td{background:oklch(30% 0.022 262)}
+tr.sel td{background:oklch(31% 0.06 250)!important}
+td.mono,td .mono{font-family:var(--font-mono);font-size:var(--text-xs)}
+.mono{font-family:var(--font-mono);font-size:var(--text-xs)}
+.muted{color:var(--color-muted)}
+.err{color:var(--color-err);font-size:var(--text-sm);margin:var(--space-xs) 0}
+.hint{color:var(--color-muted);font-size:var(--text-xs);margin:var(--space-xs) 0 var(--space-md);line-height:1.7}
+.link{color:var(--color-accent);cursor:pointer;text-decoration:none;border-bottom:1px solid transparent}
+.link:hover{border-bottom-color:var(--color-accent)}
+
+/* — 标签/徽标 — */
+.chip{display:inline-block;padding:1px 8px;margin:1px;border-radius:999px;background:var(--color-paper-3);font-size:11px;border:1px solid var(--color-rule);color:var(--color-muted)}
+.chip.warn{background:oklch(26% 0.05 75);color:var(--color-warn);border-color:oklch(40% 0.08 75)}
+.swatch{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid var(--color-rule);vertical-align:middle;margin-right:6px}
+.tag{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--color-paper-3);color:var(--color-muted)}
+
+/* — 序列卡片/轨道分组 — */
+.seqbox{background:var(--color-paper-2);border:1px solid var(--color-rule);border-radius:var(--radius);margin:var(--space-sm) 0 var(--space-lg);padding:var(--space-sm) var(--space-sm) var(--space-xs)}
+.seqbox>h3{margin:0 0 var(--space-xs);font:700 var(--text-md)/1.3 var(--font-display)}
+.seqbox>h3 .muted{font-weight:400}
+.grp{margin:var(--space-xs) 0;padding:var(--space-xs) var(--space-sm);border-left:3px solid var(--color-accent);background:var(--color-paper);border-radius:0 var(--radius) var(--radius) 0}
+
+/* — 时间线可视化 — */
+.tl-row{position:relative;height:30px;margin:2px 0;background:var(--color-paper);border-radius:4px;overflow:hidden;border:1px solid var(--color-rule)}
+.tl-label{position:absolute;left:4px;top:5px;font-size:10px;color:var(--color-muted);z-index:2;background:var(--color-paper);padding:0 3px;border-radius:3px;font-family:var(--font-mono)}
 .tl-clip{position:absolute;top:5px;height:20px;border:1px solid;border-radius:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:10px;line-height:18px;padding:0 4px;box-sizing:border-box;z-index:1}
-.tl-trans{position:absolute;top:7px;color:var(--err);font-size:11px;transform:translateX(-50%);z-index:2}
-.tl-scale{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);padding:0 2px}
-/* 拖拽 & 样本 & 上传 */
-#dropzone{position:fixed;inset:0;background:rgba(13,20,34,.88);display:none;align-items:center;justify-content:center;z-index:99;border:3px dashed var(--acc);font-size:22px;color:var(--acc);cursor:pointer}
-#dropzone.on{display:flex}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-.chipfile{padding:4px 10px;border-radius:14px;background:var(--panel2);border:1px solid var(--line);font-size:12px;color:var(--muted);cursor:pointer;user-select:none}
-.chipfile:hover{border-color:var(--acc);color:var(--text)}
-.chipfile.cur{border-color:var(--acc);color:var(--acc)}
-.toolrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.tag{font-size:11px;padding:1px 6px;border-radius:6px;background:#26314f;color:var(--muted)}
-/* 字幕预览 */
-.cap-panel{position:relative;width:100%;aspect-ratio:16/9;background:#0a0d14;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:8px}
+.tl-trans{position:absolute;top:7px;color:var(--color-err);font-size:11px;transform:translateX(-50%);z-index:2}
+.tl-scale{display:flex;justify-content:space-between;font-size:10px;color:var(--color-muted);padding:0 2px;font-family:var(--font-mono)}
+
+/* — 字幕预览（Program Monitor 面板风） — */
+.cap-panel{position:relative;width:100%;aspect-ratio:16/9;background:oklch(13% 0.012 262);border:1px solid var(--color-rule);border-radius:var(--radius);overflow:hidden;margin-top:var(--space-xs)}
 .cap-text{position:absolute;left:0;right:0;bottom:12%;text-align:center;color:#fff;line-height:1.25;white-space:pre-wrap;padding:0 6%;text-shadow:0 0 2px #000,0 0 2px #000,0 0 3px #000,0 1px 4px #000;pointer-events:none}
-.cap-bar{position:absolute;left:0;right:0;bottom:0;height:5px;background:#1c2740}
-.cap-bar i{display:block;height:100%;background:var(--acc);width:0}
-.cap-mark{position:absolute;bottom:5px;width:2px;height:6px;background:#8fa0c0}
-.cap-mark.on{background:var(--acc);height:10px}
-.cap-panel .cap-time{position:absolute;top:8px;left:10px;font-size:12px;color:var(--muted);font-family:Consolas,monospace}
-.cap-panel .cap-no{position:absolute;top:8px;right:10px;font-size:12px;color:var(--muted)}
-.cap-guide{position:absolute;left:0;right:0;border-top:1px dashed #2a3655;font-size:10px;color:#3d4c70;padding-left:8px;pointer-events:none}
-tr.sel td{background:#243356!important}
-.chip.warn{background:#4a3320;color:var(--warn);border-color:#7a5a2e}
+.cap-bar{position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--color-paper-3)}
+.cap-bar i{display:block;height:100%;background:var(--color-accent);width:0}
+.cap-mark{position:absolute;bottom:5px;width:2px;height:6px;background:var(--color-neutral)}
+.cap-mark.on{background:var(--color-accent);height:10px}
+.cap-panel .cap-time{position:absolute;top:8px;left:10px;font-size:var(--text-xs);color:var(--color-muted);font-family:var(--font-mono)}
+.cap-panel .cap-no{position:absolute;top:8px;right:10px;font-size:var(--text-xs);color:var(--color-muted)}
+.cap-guide{position:absolute;left:0;right:0;border-top:1px dashed var(--color-rule);font-size:10px;color:var(--color-neutral);padding-left:8px;pointer-events:none}
+
+/* — 拖拽层 — */
+#dropzone{position:fixed;inset:0;background:oklch(20% 0.02 262 / .9);display:none;align-items:center;justify-content:center;z-index:99;border:2px dashed var(--color-accent);font-size:var(--text-lg);color:var(--color-accent);cursor:pointer;font-family:var(--font-display);font-weight:600}
+#dropzone.on{display:flex}
+
+/* — 状态条（Pr 状态栏） — */
+.statusbar{position:fixed;bottom:0;left:0;right:0;height:30px;display:flex;align-items:center;gap:var(--space-md);padding:0 var(--space-md);background:var(--color-paper-2);border-top:1px solid var(--color-rule);font-size:var(--text-xs);color:var(--color-muted);z-index:10}
+.statusbar .sb-dot{width:7px;height:7px;border-radius:50%;background:var(--color-ok)}
+.statusbar .sb-title{font-family:var(--font-mono)}
+
+/* — 响应式 — */
+@media (max-width:900px){
+  .workspace{grid-template-columns:1fr}
+  aside{grid-column:1;grid-row:1;border-right:none;border-bottom:1px solid var(--color-rule);display:block}
+  main{grid-column:1;grid-row:2;padding:var(--space-sm)}
+  .chips{flex-direction:row;flex-wrap:wrap;max-height:none}
+  .chipfile{padding:4px 10px}
+  #fileinfo{max-width:100%}
+}
+@media (max-width:640px){
+  main{padding:var(--space-xs) var(--space-xs) var(--space-xl)}
+  header{padding:0 var(--space-xs);gap:8px}
+  .badge{display:none}
+  #fileinfo{display:none}
+  .cards{grid-template-columns:repeat(3,1fr)}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition-duration:0.01ms!important;animation-duration:0.01ms!important}
+}
 </style>
 </head>
 <body>
 <header>
-  <h1>🎬 Premiere 工程审阅器</h1>
-  <span class="badge">L0 只读 · 本地解析 · 不写原文件</span>
-  <span id="fileinfo" class="muted"></span>
+  <div class="wordmark"><span class="pr">Pr</span><span>Premiere 工程审阅器</span></div>
+  <span class="badge">L0 只读 · 本地解析</span>
+  <span id="fileinfo"></span>
 </header>
-<main>
-  <div class="row">
-    <input type="text" id="path" placeholder="输入 .prproj 绝对路径，如 D:\project\xxx.prproj">
+<div class="workspace">
+<aside>
+  <div>
+    <div class="field-label">打开工程</div>
+    <input type="text" id="path" placeholder="D:\project\xxx.prproj">
+    <div style="display:flex;gap:6px;margin-top:6px">
+      <button id="open" class="primary" style="flex:1">打开工程</button>
+      <button class="ghost small" id="pickfile" title="或拖拽 .prproj 到页面">选择文件…</button>
+      <input type="file" id="fileinput" accept=".prproj" hidden>
+    </div>
+  </div>
+  <div>
+    <div class="field-label">示例库 · 双击打开</div>
     <select id="samples"><option value="">— 从示例库选择 —</option></select>
-    <button id="open">打开工程</button>
-    <button class="ghost" id="pickfile">选择文件…</button>
-    <input type="file" id="fileinput" accept=".prproj" hidden>
+    <div class="chips" id="samplesbar"></div>
+  </div>
+  <div>
+    <div class="field-label">统计</div>
+    <div class="cards" id="cards"></div>
+  </div>
+  <div>
+    <div class="field-label">筛选</div>
     <input type="text" id="search" placeholder="🔍 过滤当前列表…">
   </div>
-  <div class="chips" id="samplesbar" title="双击示例即打开"></div>
   <div id="err" class="err"></div>
-  <div id="dropzone">松开鼠标 · 把 .prproj 拖到这里解析（只读，不写原文件）</div>
-
-  <div class="cards" id="cards"></div>
-
+</aside>
+<main>
   <div class="tabs" id="tabs">
-    <div class="tab" data-tab="timeline">序列时间线</div>
+    <div class="tab on" data-tab="timeline">序列时间线</div>
     <div class="tab" data-tab="tlviz">时间线图</div>
     <div class="tab" data-tab="media">素材池</div>
     <div class="tab" data-tab="captions">字幕</div>
@@ -98,9 +208,15 @@ tr.sel td{background:#243356!important}
     <div class="tab" data-tab="transitions">转场</div>
     <div class="tab" data-tab="labels">标签色</div>
   </div>
-
   <div id="content"></div>
 </main>
+</div>
+<div class="statusbar">
+  <span class="sb-dot"></span>
+  <span class="sb-title" id="sbFile">未加载工程</span>
+  <span id="sbInfo" style="margin-left:auto"></span>
+</div>
+<div id="dropzone">松开鼠标 · 把 .prproj 拖到这里解析（只读，不写原文件）</div>
 <script>
 const $=s=>document.querySelector(s), state={model:null,tab:'timeline',q:''};
 const fmtTc=v=>v||'—', fmtD=v=>v==null?'—':(+v).toFixed(2)+'s', fmtS=v=>v==null?'—':v.toFixed(2)+'s';
@@ -112,9 +228,7 @@ function fontAvailable(f){
   c.font='32px sans-serif'; const w2=c.measureText('W中文Aa').width;
   return Math.abs(w1-w2)>1;
 }
-/* PR 内部字体名 -> 系统字族名：通用解析（/api/fonts 官方清单 + name table 归一化）
-   解析顺序: 1) AdobeFnt*.lst FontName→FamilyName 精确  2) 归一化: 去空格相等(HuayingMinchoOld→HuayingMincho Old)
-   3) family 是前缀(HYQiHei-GES→HYQiHei)  4) 去后缀(ArialMT→Arial)  5) 下面 FONT_MAP 为历史经验保底 */
+/* 字体名通用解析：/api/fonts 官方清单(AdobeFnt*.lst FontName→FamilyName) + name table 归一化规则；FONT_MAP 仅历史保底 */
 const FONT_MAP={
   'ArialMT':['Arial'],
   'TimesNewRomanPSMT':['Times New Roman'],
@@ -123,7 +237,7 @@ const FONT_MAP={
   'HuayingMinchoOld':['HuayingMincho Old'],
   'HuayingMinchoClassic':['HuayingMincho Classic'],
 };
-let fontDB=null; // {font_map:{...}, families:[...]}
+let fontDB=null;
 function fetchFontDB(){ return fetch('/api/fonts').then(r=>r.json()).then(j=>{fontDB=j;}).catch(()=>{fontDB=null;}); }
 function normF(s){return String(s||'').toLowerCase().replace(/[\s_\-\.\(\)]/g,'');}
 function resolveFont(pr){
@@ -143,7 +257,6 @@ function fontStack(f){
   const avail=r&&fontAvailable(r)?r:null;
   return ['\''+String(f||'').replace(/'/g,'')+'\'',avail?'\''+avail+'\'':'',"'Microsoft YaHei'","'SimSun'",'sans-serif'].filter(Boolean).join(',');
 }
-/* 实际生效字体描述：用于安装状态徽标 */
 function fontEff(f){
   if(!f) return {name:'—',ok:false};
   if(fontAvailable(f)) return {name:f,ok:true};
@@ -162,7 +275,7 @@ function openPath(p){if(!p)return;fetch('/api/open-file',{method:'POST',headers:
 
 function cards(){
   const s=state.model.stats;
-  const defs=[['序列',s.sequence_count],['轨道',s.track_count],['剪辑项',s.clip_count],['主剪辑',s.media_masterclip_count],['子剪辑',s.media_subclip_count],['字幕',s.caption_item_count],['标题文本',s.title_text_count||0],['标记',s.marker_count],['转场',s.transition_count],['效果',s.effect_count],['标签色',s.label_count]];
+  const defs=[['序列',s.sequence_count],['轨道',s.track_count],['剪辑项',s.clip_count],['主剪辑',s.media_masterclip_count],['子剪辑',s.media_subclip_count],['字幕',s.caption_item_count],['标题文本',s.title_text_count||0],['标记',s.marker_count],['转场',s.transition_count],['效果',s.effect_count],['标签色',s.label_count],['节点',s.node_count]];
   $('#cards').innerHTML=defs.map(([k,v])=>`<div class="card"><b>${v}</b><span>${k}</span></div>`).join('');
 }
 
@@ -173,7 +286,7 @@ function renderTimeline(){
     out+=`<div class="seqbox"><h3>📽 ${esc(seq.name)}</h3>`;
     for(const g of seq.track_groups){
       out+=`<div class="grp"><b>${g.kind}</b> 组 · ${g.tracks.length}轨 · ${g.frame_rate||''}fps${g.frame_rect?(' · '+esc(g.frame_rect)):''}`;
-      out+=`<table><tr><th>#</th><th>类型</th><th>素材</th><th>入点</th><th>出点</th><th>时长</th><th>位置</th><th>效果</th></tr>`;
+      out+=`<div class="tbl-wrap"><table><tr><th>#</th><th>类型</th><th>素材</th><th>入点</th><th>出点</th><th>时长</th><th>位置</th><th>效果</th></tr>`;
       for(const t of g.tracks){
         if(!t.clips.length) out+=`<tr><td>${esc(t.index??'')}</td><td class="muted">${esc(t.kind)}</td><td colspan="6" class="muted">(空轨道)</td></tr>`;
         for(const c of t.clips){
@@ -184,10 +297,10 @@ function renderTimeline(){
         }
         for(const tr of t.transitions||[]){
           if(q&&!(tr.display_name||'').toLowerCase().includes(q)) continue;
-          out+=`<tr><td>${esc(tr.index)}</td><td class="chip">转场·${tr.kind}</td><td>${esc(tr.display_name)}<span class="muted mono"> ${esc(tr.match_name||'')}</span></td><td class="mono">${fmtTc(tr.start_tc)}</td><td class="mono">${fmtTc(tr.end_tc)}</td><td>${fmtD(tr.duration_s)}</td><td></td></tr>`;
+          out+=`<tr><td>${esc(tr.index)}</td><td class="chip">转场·${tr.kind}</td><td>${esc(tr.display_name)}<span class="muted mono"> ${esc(tr.match_name||'')}</span></td><td class="mono">${fmtTc(tr.start_tc)}</td><td class="mono">${fmtTc(tr.end_tc)}</td><td>${fmtD(tr.duration_s)}</td><td></td><td></td></tr>`;
         }
       }
-      out+=`</table></div>`;
+      out+=`</table></div></div>`;
     }
     out+=`</div>`;
   }
@@ -233,13 +346,13 @@ function renderMedia(){
   const m=state.model,q=state.q.toLowerCase();
   const rows=[...m.media.master_clips.map(x=>({...x,kind2:'主剪辑'})),...m.media.sub_clips.map(x=>({...x,kind2:'子剪辑'}))]
     .filter(x=>!q||(x.name||'').toLowerCase().includes(q)||(x.media_path||'').toLowerCase().includes(q));
-  let out=`<table><tr><th>类型</th><th>名称</th><th>属性</th><th>路径</th><th></th></tr>`;
+  let out=`<div class="tbl-wrap"><table><tr><th>类型</th><th>名称</th><th>属性</th><th>路径</th><th></th></tr>`;
   rows.forEach((x,i)=>{
     const res=(x.resolution||'').split(',').filter((v,idx)=>idx>=2).join('x')||null;
     const props=[res?esc(res):'',x.fps?esc(x.fps)+'fps':'',x.duration_s?x.duration_s.toFixed(1)+'s':'',x.codec&&x.codec!=='4294967295'?('编码#'+esc(x.codec)):''].filter(Boolean).join(' · ');
-    out+=`<tr><td><span class="chip">${esc(x.kind||x.kind2||'素材')}</span></td><td>${esc(x.name)}${x.title&&x.title!==x.name?`<div class="muted">${esc(x.title)}</div>`:''}</td><td class="muted">${props||'—'}</td><td class="mono muted" title="${esc(x.media_path||'')}">${esc(x.media_path||'—')}</td><td>${x.media_path&&x.media_path!=='None'&&!(x.media_path||'').match(/^\d+$/)?`<button class="ghost" style="padding:2px 10px;font-size:12px" onclick="openPath('${esc(x.media_path)}')">打开</button>`:''}</td></tr>`;
+    out+=`<tr><td><span class="chip">${esc(x.kind||x.kind2||'素材')}</span></td><td>${esc(x.name)}${x.title&&x.title!==x.name?`<div class="muted">${esc(x.title)}</div>`:''}</td><td class="muted">${props||'—'}</td><td class="mono muted" title="${esc(x.media_path||'')}">${esc(x.media_path||'—')}</td><td>${x.media_path&&x.media_path!=='None'&&!(x.media_path||'').match(/^\d+$/)?`<button class="ghost small" onclick="openPath('${esc(x.media_path)}')">打开</button>`:''}</td></tr>`;
   });
-  out+=`</table>`; $('#content').innerHTML=rows.length?out:'<p class="hint">无匹配素材</p>';
+  out+=`</table></div>`; $('#content').innerHTML=rows.length?out:'<p class="hint">无匹配素材</p>';
 }
 
 /* ---- 字幕 ---- */
@@ -255,7 +368,6 @@ function renderCaptions(){
   const fsz=(sel&&sel.font_size)?(sel.font_size*scale):24*scale;
   let marks='';
   items.forEach((x,i)=>{ if(x.start_s!=null) marks+=`<span class="cap-mark ${i===capIdx?'on':''}" style="left:${(items.length>1?((x.start_s||0)/(items[items.length-1].start_s||1))*100:0)}%"></span>`; });
-  // 字体可用性检测（全字幕/标题字体）：显示 PR 名 → 映射后实际生效字体
   const allFonts=[...new Set([...(c.caption_items||[]).map(x=>x.font),...(c.graphic_texts||[]).map(x=>x.font)].filter(Boolean))];
   const fontStatus=allFonts.map(f=>({f,eff:fontEff(f)}));
   const missing=fontStatus.filter(x=>!x.eff.ok).map(x=>x.f);
@@ -267,10 +379,10 @@ function renderCaptions(){
     +`<div class="cap-no">第 ${capIdx+1}/${items.length} 条</div>`
     +`<div class="cap-text" id="capText" style="font-family:${fontStack(sel&&sel.font)};font-size:${fsz}px">${sel?esc(sel.text||'（空字幕）'):'—'}</div>`
     +`<div class="cap-bar"><i id="capProg"></i></div>${marks}</div>`
-    +`<div class="row" style="margin-top:8px"><button class="ghost" id="capPrev">⏮ 上一条</button><button id="capPlay">▶ 播放</button><button class="ghost" id="capNext">下一条 ⏭</button><span class="muted">点击表格行选中；样式说明：<b>位置</b> 底部中心(默认，数据中无其他位置记录) · <b>颜色</b> 白色(未检出显式颜色字段，推测默认) · <b>描边</b> 黑边模拟</span></div>`
-    +`<p class="hint">字体映射与安装状态：${fontBadge||'—'}${missing.length?`<br>⚠ 以下字体本机未安装（映射表也无匹配），自动回退：${missing.map(esc).join('、')}`:''} · PR 内部名→系统族名映射表见 FONT_MAP（ArialMT→Arial、HYQiHei-GES→汉仪旗黑、HuayingMincho*→华颖明朝 等）</p></div>`;
-  // —— 表表格（文本按对应字体渲染） ——
-  let out=`<table><tr><th>#</th><th>文本（按字体渲染）</th><th>字体</th><th>字号</th><th>入点</th><th>出点</th><th>时长</th></tr>`;
+    +`<div class="row" style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center"><button class="ghost" id="capPrev">⏮ 上一条</button><button id="capPlay">▶ 播放</button><button class="ghost" id="capNext">下一条 ⏭</button><span class="muted" style="font-size:12px">点击表格行选中；样式说明：<b>位置</b> 底部中心(默认，数据中无其他位置记录) · <b>颜色</b> 白色(未检出显式颜色字段，推测默认) · <b>描边</b> 黑边模拟</span></div>`
+    +`<p class="hint">字体映射与安装状态：${fontBadge||'—'}${missing.length?`<br>⚠ 以下字体本机未安装（映射表也无匹配），自动回退：${missing.map(esc).join('、')}`:''} · PR 内部名→系统族名经 /api/fonts 官方清单+归一化规则自动匹配</p></div>`;
+  // —— 表格（文本按对应字体渲染） ——
+  let out=`<div class="tbl-wrap"><table><tr><th>#</th><th>文本（按字体渲染）</th><th>字体</th><th>字号</th><th>入点</th><th>出点</th><th>时长</th></tr>`;
   let idx=0;
   items.forEach((x,i)=>{
     if(q&&!String(x.text||x.transcript_ref||'').toLowerCase().includes(q)) return;
@@ -278,15 +390,15 @@ function renderCaptions(){
     const fs=x.font_size?Math.max(12,Math.min(26,x.font_size*0.4)):14;
     out+=`<tr class="${i===capIdx?'sel':''}" data-i="${i}" onclick="selectCap(${i})" style="cursor:pointer"><td>${idx}</td><td><span style="font-family:${fontStack(x.font)};font-size:${fs}px" title="字体 ${esc(x.font||'')} 字号 ${esc(x.font_size??'')}">${esc(x.text||'<span class="muted">(空)</span>')}</span></td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td><td>${fmtD(x.end_s!=null&&x.start_s!=null?(x.end_s-x.start_s):null)}</td></tr>`;
   });
-  out+=`</table><p class="hint">共 ${items.length} 条字幕：文本/字体已解码；<b>字号</b>为字体名后首个 20..200 整数浮点的启发式候选(样本实测 30/32/48/128)；<b>颜色</b>未在二进制/组件链中检出显式字段(推测默认白色)。转写源 ${c.transcripts.length} 条。注意：字幕源当前不在序列时间线上（独立存储），不影响预览。</p>`;
+  out+=`</table></div><p class="hint">共 ${items.length} 条字幕：文本/字体已解码；<b>字号</b>为字体名后首个 20..200 整数浮点的启发式候选(样本实测 30/32/48/128)；<b>颜色</b>未在二进制/组件链中检出显式字段(推测默认白色)。转写源 ${c.transcripts.length} 条。注意：字幕源当前不在序列时间线上（独立存储），不影响预览。</p>`;
   // 标题/图形文本（非字幕 Block）
   const g=(c.graphic_texts||[]).filter(x=>!q||String(x.text||'').toLowerCase().includes(q));
   if(g.length){
-    out+=`<div class="seqbox"><h3>🎨 标题/图形文本 (${g.length})</h3><p class="hint">非字幕 Block（动画标题等，ArialMT/AnimationType 特征），已按字体渲染</p><table><tr><th>#</th><th>文本（按字体渲染）</th><th>字体</th><th>字号</th></tr>`;
+    out+=`<div class="seqbox"><h3>🎨 标题/图形文本 (${g.length})</h3><p class="hint">非字幕 Block（动画标题等，ArialMT/AnimationType 特征），已按字体渲染</p><div class="tbl-wrap"><table><tr><th>#</th><th>文本（按字体渲染）</th><th>字体</th><th>字号</th></tr>`;
     g.slice(0,80).forEach((x,i)=>{const fs=x.font_size?Math.max(12,Math.min(26,x.font_size*0.4)):14;
       out+=`<tr><td>${i+1}</td><td><span style="font-family:${fontStack(x.font)};font-size:${fs}px">${esc(x.text||'—')}</span></td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}</td></tr>`;});
     if(g.length>80) out+=`<tr><td colspan="4" class="muted">…共 ${g.length} 条，仅显示前 80</td></tr>`;
-    out+=`</table></div>`;
+    out+=`</table></div></div>`;
   }
   $('#content').innerHTML=panel+out;
   bindCapCtrls();
@@ -321,16 +433,16 @@ function selectCap(i){
 function renderMarkers(){
   const q=state.q.toLowerCase();
   const rows=state.model.markers.filter(x=>!q||String(x.type||'').toLowerCase().includes(q)||String(x.id||'').toLowerCase().includes(q));
-  let out=`<table><tr><th>时间(s)</th><th>类型</th><th>ID</th></tr>`;
+  let out=`<div class="tbl-wrap"><table><tr><th>时间(s)</th><th>类型</th><th>ID</th></tr>`;
   for(const x of rows) out+=`<tr><td class="mono">${fmtS(x.start_s)}</td><td>${esc(x.type)}</td><td class="mono muted">${esc(x.id||'')}</td></tr>`;
-  out+=`</table>`; $('#content').innerHTML=rows.length?out:'<p class="hint">无标记</p>';
+  out+=`</table></div>`; $('#content').innerHTML=rows.length?out:'<p class="hint">无标记</p>';
 }
 
 /* ---- 转场 ---- */
 function renderTransitions(){
   const q=state.q.toLowerCase();
   const rows=state.model.transitions.filter(x=>!q||(x.display_name||'').toLowerCase().includes(q)||(x.match_name||'').toLowerCase().includes(q)||(x.filter_match_name||'').toLowerCase().includes(q));
-  let out=`<table><tr><th>序列/轨</th><th>名称</th><th>匹配名</th><th>入点</th><th>出点</th><th>时长</th><th>参数</th><th>邻接剪辑</th></tr>`;
+  let out=`<div class="tbl-wrap"><table><tr><th>序列/轨</th><th>名称</th><th>匹配名</th><th>入点</th><th>出点</th><th>时长</th><th>参数</th><th>邻接剪辑</th></tr>`;
   for(const x of rows){
     const params=[];
     if(x.kind==='video'){
@@ -352,7 +464,7 @@ function renderTransitions(){
     const near=`${x.outgoing_source_ref?esc(srcName(x.outgoing_source_ref))+` #${esc(x.outgoing_clip_index??'')}`:'—'} → ${x.incoming_source_ref?esc(srcName(x.incoming_source_ref))+` #${esc(x.incoming_clip_index??'')}`:'—'}`;
     out+=`<tr><td>${esc(x.sequence)}<span class="muted mono"> ·${esc(x.track_index)}</span></td><td>${esc(x.display_name)}</td><td class="mono muted">${esc(x.match_name||'')}</td><td class="mono">${fmtTc(x.start_tc)}</td><td class="mono">${fmtTc(x.end_tc)}</td><td>${fmtD(x.duration_s)}</td><td class="muted" style="font-size:12px">${params.join(' · ')||'—'}</td><td class="muted" style="font-size:12px">${near}</td></tr>`;
   }
-  out+=`</table><p class="hint">转场已按序列/轨道归属；邻接剪辑按时间码匹配(出剪辑 → 入剪辑)。音频转场含淡化形状(0=等功率/1=等增益/2=线性)、交叉淡化对称性；视频转场含起止百分比、边框、反转、源切换、滤镜组件。</p>`;
+  out+=`</table></div><p class="hint">转场已按序列/轨道归属；邻接剪辑按时间码匹配(出剪辑 → 入剪辑)。音频转场含淡化形状(0=等功率/1=等增益/2=线性)、交叉淡化对称性；视频转场含起止百分比、边框、反转、源切换、滤镜组件。</p>`;
   $('#content').innerHTML=rows.length?out:'<p class="hint">无转场</p>';
 }
 
@@ -360,9 +472,9 @@ function renderTransitions(){
 function renderLabels(){
   const q=state.q.toLowerCase();
   const rows=state.model.labels.filter(x=>!q||String(x.label_name||'').toLowerCase().includes(q));
-  let out=`<table><tr><th>颜色</th><th>标签</th><th>挂载</th><th>对象ID</th></tr>`;
+  let out=`<div class="tbl-wrap"><table><tr><th>颜色</th><th>标签</th><th>挂载</th><th>对象ID</th></tr>`;
   for(const x of rows) out+=`<tr><td><span class="swatch" style="background:${x.color_hex||'transparent'}"></span><span class="mono">${esc(x.color_hex||'—')}</span></td><td>${esc(x.label_name)}</td><td>${esc(x.kind)}</td><td class="mono muted">${esc(x.object_id)}</td></tr>`;
-  out+=`</table>`; $('#content').innerHTML=rows.length?out:'<p class="hint">无标签色</p>';
+  out+=`</table></div>`; $('#content').innerHTML=rows.length?out:'<p class="hint">无标签色</p>';
 }
 
 const renderers={timeline:renderTimeline,tlviz:renderTlviz,media:renderMedia,captions:renderCaptions,markers:renderMarkers,transitions:renderTransitions,labels:renderLabels};
@@ -375,12 +487,16 @@ async function openFile(f){
     const r=await fetch('/api/open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:f})});
     const j=await r.json();
     if(!r.ok||!j.ok){$('#err').textContent=j.error||'打开失败';return;}
-    state.model=j.model;$('#fileinfo').textContent='已加载: '+f;render();
+    state.model=j.model;$('#fileinfo').textContent='已加载: '+f;
+    $('#sbFile').textContent=f;$('#sbInfo').textContent=`${state.model.stats.sequence_count} 序列 · ${state.model.stats.clip_count} 剪辑项 · ${state.model.stats.caption_item_count} 字幕`;
+    render();
   }catch(e){$('#err').textContent='请求失败: '+e;}finally{$('#open').disabled=false;}
 }
 
 function setModel(j,label){
-  state.model=j.model;$('#fileinfo').textContent='已加载: '+label;render();
+  state.model=j.model;$('#fileinfo').textContent='已加载: '+label;
+  $('#sbFile').textContent=label;$('#sbInfo').textContent=`${state.model.stats.sequence_count} 序列 · ${state.model.stats.clip_count} 剪辑项 · ${state.model.stats.caption_item_count} 字幕`;
+  render();
   document.querySelectorAll('.chipfile').forEach(c=>c.classList.toggle('cur',c.dataset.p===(label||'')));
 }
 
@@ -420,7 +536,7 @@ window.addEventListener('drop',e=>{
 
 dz.onclick=()=>{dz.classList.remove('on');$('#fileinput').click();};
 
-fetchFontDB().then(()=>{ if(state.model&&state.tab==='captions') render(); }); // 字体库就绪后重新渲染徽标
+fetchFontDB().then(()=>{ if(state.model&&state.tab==='captions') render(); });
 fetch('/api/samples').then(r=>r.json()).then(j=>{
   const sel=$('#samples');
   for(const s of (j.samples||[])){const o=document.createElement('option');o.value=s;o.textContent=s;sel.appendChild(o);}

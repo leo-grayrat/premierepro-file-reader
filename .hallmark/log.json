@@ -1,0 +1,10 @@
+[
+  {
+    "date": "2026-08-27",
+    "macrostructure": "Map/Diagram",
+    "theme": "custom (Premiere 暗室)",
+    "theme_axes": "dark paper (22.5%) / neutral-sans (Segoe UI) / cool-blue accent (248)",
+    "enrichment": "none (typography + data surfaces only)",
+    "brief": "Premiere 工程审阅器 GUI 重设计 (gui/static/index.html) · 用户指定 Adobe Premiere 风格"
+  }
+]
