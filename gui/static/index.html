@@ -27,8 +27,8 @@
   --tl-caption:     oklch(76%   0.15  75);
   --tl-data:        oklch(70%   0.05  262);
   --tl-mix:         oklch(70%   0.16  300);
-  --font-display: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
-  --font-body:    "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: "Adobe Clean", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-body:    "Adobe Clean", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono:    Consolas, "Cascadia Mono", ui-monospace, monospace;
   --space-3xs: 0.25rem; --space-2xs: 0.5rem; --space-xs: 0.75rem; --space-sm: 1rem;
   --space-md: 1.5rem; --space-lg: 2rem; --space-xl: 3rem;
@@ -100,7 +100,8 @@ button.small{padding:3px 10px;font-size:var(--text-xs)}
 
 /* — 表格（Pr 素材箱风） — */
 .tbl-wrap{overflow-x:auto}
-.thumb{width:96px;height:54px;object-fit:cover;border-radius:4px;border:1px solid var(--color-rule);background:#000}
+.thumb{width:96px;height:54px;object-fit:cover;border-radius:4px;border:1px solid var(--color-rule);background:#000;transition:transform var(--dur) var(--ease-out),border-color var(--dur) var(--ease-out)}
+.thumb:hover{transform:scale(1.06);border-color:var(--color-accent)}
 .thumb-ph{display:inline-flex;align-items:center;justify-content:center;width:96px;height:54px;border-radius:4px;background:var(--color-paper-3);font-size:20px}
 .thumb-td{width:112px}
 table{width:100%;border-collapse:collapse;background:var(--color-paper-2);border:1px solid var(--color-rule);border-radius:var(--radius);overflow:hidden;font-size:var(--text-sm)}

@@ -100,6 +100,24 @@ TOOLS = [
         },
     },
     {
+        "name": "getTextLayers",
+        "description": "读取视频轨文本层（大字幕/标题 AE.ADBE Text）：文本/字体/字号(run级)/颜色/组件位置与缩放/文本框宽，按时间线顺序。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"file": {"type": "string"}},
+            "required": ["file"],
+        },
+    },
+    {
+        "name": "getMediaAssets",
+        "description": "读取素材资产（主/子剪辑）：类型/分辨率/帧率/时长/编码/媒体路径/内容说明(content_note)/可缩略图类型。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"file": {"type": "string"}},
+            "required": ["file"],
+        },
+    },
+    {
         "name": "getTransitions",
         "description": "获取转场列表：名称/匹配名/入出点/所属序列轨道。",
         "inputSchema": {
@@ -173,6 +191,22 @@ def handle_tool(name: str, args: dict) -> dict:
     if name == "listMarkers":
         m = _model(args["file"])
         return {"markers": m["markers"], "count": m["stats"]["marker_count"]}
+    if name == "getTextLayers":
+        m = _model(args["file"])
+        layers = []
+        for s in m["sequences"]:
+            for g in s["track_groups"]:
+                for t in g["tracks"]:
+                    for c in t["clips"]:
+                        tl = c.get("text_layer")
+                        if tl:
+                            layers.append({"sequence": s["name"], "track_index": t["index"],
+                                           "clip_index": c.get("index"), "start_s": c.get("start_s"),
+                                           "end_s": c.get("end_s"), **tl})
+        return {"text_layers": layers, "count": len(layers)}
+    if name == "getMediaAssets":
+        m = _model(args["file"])
+        return {"master_clips": m["media"]["master_clips"], "sub_clips": m["media"]["sub_clips"]}
     if name == "getTransitions":
         m = _model(args["file"])
         return {"transitions": m["transitions"], "count": m["stats"]["transition_count"]}

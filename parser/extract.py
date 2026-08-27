@@ -1048,7 +1048,12 @@ def build_captions(graph: LightGraph) -> dict:
             items.append({"object_id": n.object_id, "start_s": start, "end_s": end,
                           "transcript_ref": tr_ref, "text": decoded.get("text"),
                           "font": decoded.get("font"), "font_size": decoded.get("font_size"),
-                          "style_floats": decoded.get("style_floats")})
+                          "style_floats": decoded.get("style_floats"),
+                          "run_sizes": decoded.get("run_sizes"),
+                          "colors": decoded.get("colors"),
+                          "hue_byte": decoded.get("hue_byte"),
+                          "box_width": decoded.get("box_width"),
+                          "row_widths": decoded.get("row_widths")})
     transcripts = []
     for n in graph.all:
         if n.tag == "TranscriptClip" and n.object_id:
