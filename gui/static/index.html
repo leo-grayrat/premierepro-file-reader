@@ -100,6 +100,9 @@ button.small{padding:3px 10px;font-size:var(--text-xs)}
 
 /* — 表格（Pr 素材箱风） — */
 .tbl-wrap{overflow-x:auto}
+.thumb{width:96px;height:54px;object-fit:cover;border-radius:4px;border:1px solid var(--color-rule);background:#000}
+.thumb-ph{display:inline-flex;align-items:center;justify-content:center;width:96px;height:54px;border-radius:4px;background:var(--color-paper-3);font-size:20px}
+.thumb-td{width:112px}
 table{width:100%;border-collapse:collapse;background:var(--color-paper-2);border:1px solid var(--color-rule);border-radius:var(--radius);overflow:hidden;font-size:var(--text-sm)}
 th,td{padding:6px 10px;border-bottom:1px solid var(--color-rule);text-align:left;vertical-align:top}
 th{background:var(--color-paper);color:var(--color-muted);font-weight:600;position:sticky;top:0;z-index:2;font-size:var(--text-xs);letter-spacing:.03em;white-space:nowrap}
@@ -373,11 +376,18 @@ function renderMedia(){
   const m=state.model,q=state.q.toLowerCase();
   const rows=[...m.media.master_clips.map(x=>({...x,kind2:'主剪辑'})),...m.media.sub_clips.map(x=>({...x,kind2:'子剪辑'}))]
     .filter(x=>!q||(x.name||'').toLowerCase().includes(q)||(x.media_path||'').toLowerCase().includes(q));
-  let out=`<div class="tbl-wrap"><table><tr><th>类型</th><th>名称</th><th>属性</th><th>路径</th><th></th></tr>`;
+  let out=`<div class="tbl-wrap"><table><tr><th>预览</th><th>类型</th><th>名称</th><th>属性</th><th>路径</th><th></th></tr>`;
   rows.forEach((x,i)=>{
     const res=(x.resolution||'').split(',').filter((v,idx)=>idx>=2).join('x')||null;
     const props=[res?esc(res):'',x.fps?esc(x.fps)+'fps':'',x.duration_s?x.duration_s.toFixed(1)+'s':'',x.codec&&x.codec!=='4294967295'?('编码#'+esc(x.codec)):''].filter(Boolean).join(' · ');
-    out+=`<tr><td><span class="chip">${esc(x.kind||x.kind2||'素材')}</span></td><td>${esc(x.name)}${x.title&&x.title!==x.name?`<div class="muted">${esc(x.title)}</div>`:''}${x.content_note?`<div class="muted" style="font-size:11px">${esc(x.content_note)}</div>`:''}</td><td class="muted">${props||'—'}</td><td class="mono muted" title="${esc(x.media_path||'')}">${esc(x.media_path||'—')}</td><td>${x.media_path&&x.media_path!=='None'&&!(x.media_path||'').match(/^\d+$/)?`<button class="ghost small" onclick="openPath('${esc(x.media_path)}')">打开</button>`:''}</td></tr>`;
+    const mp=x.media_path||'';
+    const isReal=mp&&!mp.match(/^\d+$/);
+    let thumbEl=`<span class="thumb-ph" title="无预览（生成媒体/离线）">🎬</span>`;
+    if(isReal){
+      const kind=(x.kind||'').includes('视频')?'video':(x.kind||'').includes('音频')?'audio':(x.kind||'').includes('图像')?'img':null;
+      if(kind) thumbEl=`<img class="thumb" loading="lazy" src="/api/thumb?kind=${kind}&path=${encodeURIComponent(mp)}" alt="$" onerror="this.outerHTML='<span class=\"thumb-ph\">🎵</span>'">`;
+    }
+    out+=`<tr><td class="thumb-td">${thumbEl}</td><td><span class="chip">${esc(x.kind||x.kind2||'素材')}</span></td><td>${esc(x.name)}${x.title&&x.title!==x.name?`<div class="muted">${esc(x.title)}</div>`:''}${x.content_note?`<div class="muted" style="font-size:11px">${esc(x.content_note)}</div>`:''}</td><td class="muted">${props||'—'}</td><td class="mono muted" title="${esc(mp)}">${esc(mp||'—')}</td><td>${isReal?`<button class="ghost small" onclick="openPath('${esc(mp)}')">打开</button>`:''}</td></tr>`;
   });
   out+=`</table></div>`; $('#content').innerHTML=rows.length?out:'<p class="hint">无匹配素材</p>';
 }

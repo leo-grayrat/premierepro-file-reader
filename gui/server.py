@@ -33,6 +33,40 @@ _model_cache: dict[str, dict] = {}
 _font_cache: dict | None = None
 HOST, PORT = "127.0.0.1", 8790
 MAX_UPLOAD = 300 * 1024 * 1024  # 300MB
+_thumb_cache: dict[tuple, bytes] = {}
+import subprocess  # noqa: E402
+from urllib.parse import urlparse, parse_qs  # noqa: E402
+
+
+def make_thumb(path: str, kind: str) -> tuple[int, bytes | None]:
+    """即时生成缩略图（ffmpeg 抽取，pipe 不落盘；内存缓存避免重复计算）。
+    kind: img(任意图像→340px jpeg) / video(第1s帧) / audio(内嵌封面)。"""
+    p = Path(path)
+    if not p.exists() or p.stat().st_size > 3 * 1024 ** 3:
+        return 404, None
+    key = (str(p.resolve()), kind, p.stat().st_mtime_ns)
+    if key in _thumb_cache:
+        return 200, _thumb_cache[key]
+    if len(_thumb_cache) > 200:
+        _thumb_cache.clear()
+    args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
+    if kind == "video":
+        args += ["-ss", "1", "-i", str(p), "-frames:v", "1"]
+    elif kind == "audio":
+        args += ["-i", str(p), "-map", "0:v:0", "-frames:v", "1"]
+    elif kind == "img":
+        args += ["-i", str(p), "-frames:v", "1"]
+    else:
+        return 400, None
+    args += ["-vf", "scale='min(340,iw)':-2", "-f", "mjpeg", "pipe:1"]
+    try:
+        proc = subprocess.run(args, capture_output=True, timeout=20)
+    except Exception:  # noqa: BLE001
+        return 500, None
+    if proc.returncode != 0 or not proc.stdout:
+        return 404, None
+    _thumb_cache[key] = proc.stdout
+    return 200, proc.stdout
 
 
 def font_db() -> dict:
@@ -92,6 +126,22 @@ class Handler(BaseHTTPRequestHandler):
             db = font_db()
             return self._json({"font_map": db["font_map"], "families": db["families"],
                                "lst_path": db.get("lst_path")})
+        if self.path.startswith("/api/thumb"):
+            q = parse_qs(urlparse(self.path).query)
+            p = q.get("path", [""])[0]
+            kind = q.get("kind", ["img"])[0]
+            if not p:
+                return self._json({"error": "缺少 path"}, 400)
+            code, data = make_thumb(p, kind)
+            if data is None:
+                return self._json({"error": "缩略图生成失败"}, code)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         return self._json({"error": "not found"}, 404)
 
     def do_POST(self):  # noqa: N802
@@ -105,6 +155,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "model": model})
             except Exception as exc:  # noqa: BLE001
                 return self._json({"error": str(exc)}, 500)
+        if self.path.startswith("/api/thumb"):
+            q = parse_qs(urlparse(self.path).query)
+            p = q.get("path", [""])[0]
+            kind = q.get("kind", ["img"])[0]
+            if not p:
+                return self._json({"error": "缺少 path"}, 400)
+            code, data = make_thumb(p, kind)
+            if data is None:
+                return self._json({"error": "缩略图生成失败"}, code)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path == "/api/open-file":
             body = self._body()
             path = body.get("path", "")
