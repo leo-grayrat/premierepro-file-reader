@@ -661,10 +661,18 @@ def _clip_text_layer(graph: LightGraph, item_node: Node) -> dict | None:
                                 d = _decode_caption_payload(b64)
                                 if d.get("text") or d.get("font"):
                                     obj.update(d)
+                                # 样式段 4.0 后值（int 或 float）一律为布局值非字号（golden[颜色.prproj]铁证：
+                                # 4 行同字号 100 但各 run 样式段值 16/32/28 各异）；字号由组件缩放决定
+                                obj["font_size"] = None
                         elif nm == "位置" and val:
                             obj["obj_position"] = val
                         elif nm == "缩放" and val:
                             obj["obj_scale"] = val
+                            # 大字幕显示大小 = 组件缩放%（100→100px 基准，PR 默认字号）
+                            try:
+                                obj["font_size"] = round(float(val))
+                            except (TypeError, ValueError):
+                                pass
                     if obj.get("text") or obj.get("font"):
                         return obj
                 nxt.append(t)
@@ -813,26 +821,38 @@ def _decode_caption_payload(b64: str | None) -> dict:
                 font = w
                 break
     texts: list[str] = []
+    # 字体名位置：其之前的 ASCII 词一律结构（DHLP 等在字体表区；golden 的 green/red 在字体名后=真文本）
+    font_pos = None
+    for pos, w, rl in words:
+        if w == font:
+            font_pos = pos
+            break
     for pos, cs0 in run_pos:
         if re.fullmatch(r"[@~^][\w]?", cs0) or re.fullmatch(r"<[^>]+>", cs0):
             continue
-        if re.fullmatch(r"[A-Za-z][A-Za-z0-9 .-]{2,}", cs0) and re.search(r"[a-zA-Z]", cs0):
-            continue  # 词类(字体/样式名)不进正文
-        if re.fullmatch(r"[.()\\/\s]+", cs0):
-            continue
         cs = cs0.strip()
         if not cs or cs in junk:
+            continue
+        if font_pos is not None and pos < font_pos:
+            continue  # 字体名之前的结构区
+        # 词类: 真正字体名(=font)或文本区前的长结构词(AnimationType 等)不进正文；文本区内词例外
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9 .-]{2,}", cs) and re.search(r"[a-zA-Z]", cs):
+            if cs == font or (text_zone is not None and pos < text_zone and len(cs) >= 8):
+                continue
+        if re.fullmatch(r"[.()\\/\s]+", cs):
             continue
         # 布局/宽度表残留：文本区之外的数字串；或 ≤2字符无文字内容的符号串(<@/@@/@A/@B 等)
         if text_zone is not None and pos < text_zone and (
                 re.fullmatch(r"[\d\s.,:;+*#-]+", cs)
                 or (len(cs) <= 2 and not re.search(r"[A-Za-z0-9\u4e00-\u9fff\u3040-\u30ff]", cs))):
             continue
+        # 符号开头且无中日文的 run 为结构标记(@DHLP/@A/,C/.B/$() 丢弃)；真文本(8< Look/绿色词)保留
+        if not re.search(r"[\u4e00-\u9fff\u3040-\u30ff]", cs) and re.match(r"[@\\<$#,.|]", cs):
+            continue
+        # 通用过滤：少于 3 个字母/数字/中日文字符的 run 为结构标记丢；真文本(green/red/8<…)保留
+        if len(re.findall(r"[A-Za-z0-9\u4e00-\u9fff\u3040-\u30ff]", cs)) < 3:
+            continue
         texts.append(cs)
-    # 结构标记/游标残留收口：只要存在含非 ASCII 字符的 run，纯 ASCII run（",C"、".B"、"048<"、"@(" 等
-    # 字形偏移表/样式标记）一律丢弃；纯英文文本整条保留（fallback）
-    if any(re.search(r"[^\x00-\x7f]", t) for t in texts):
-        texts = [t for t in texts if re.search(r"[^\x00-\x7f]", t)]
     # 标题动画标记: 孤立 'A' run 丢弃; AnimationType 标题的正文首 run 去除 'A ' 前缀
     has_anim = any(w == "AnimationType" for _p, w, _rl in words)
     if has_anim:
