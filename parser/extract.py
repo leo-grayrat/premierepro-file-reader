@@ -850,7 +850,8 @@ def _decode_caption_payload(b64: str | None) -> dict:
     # 4.0 之后的第一个值若在 20..250 即字号——兼容 int(40/188) 与 float(48.0) 两种编码
     anchor = b.find(b"\x36\x00\x00\x00\x02\x00\x00\x00")
     if anchor >= 0:
-        seg = b[anchor + 8: anchor + 80]
+        seg = b[anchor + 8: anchor + 96]
+        # 规则1: 4.0 后第一值
         for off in range(0, len(seg) - 7):
             fv = struct.unpack_from("<f", seg, off)[0]
             if abs(fv - 4.0) < 1e-6:
@@ -861,6 +862,26 @@ def _decode_caption_payload(b64: str | None) -> dict:
                 elif 20 <= u <= 250:
                     font_size = u
                 break
+        # 规则2: 无 4.0 标记时，样式段中第一个 20..250 值且其后跟着负偏移(行数组) → 字号
+        if font_size is None:
+            for off in range(0, len(seg) - 7):
+                u = struct.unpack_from("<I", seg, off)[0]
+                ff = struct.unpack_from("<f", seg, off)[0]
+                val = None
+                if 20 <= ff <= 250 and abs(ff - round(ff)) < 1e-6:
+                    val = round(ff, 2)
+                elif 20 <= u <= 250:
+                    val = u
+                if val is not None:
+                    nxt = struct.unpack_from("<I", seg, off + 4)[0]
+                    if nxt in (0xfffffff4, 0xfffffff8, 0xfffffffc, 0xffffffe0, 0xffffffec, 0xffffffd8):
+                        font_size = val
+                        break
+                    if off + 8 <= len(seg) - 3:
+                        nxt2 = struct.unpack_from("<I", seg, off + 8)[0]
+                        if nxt2 in (0xfffffff4, 0xfffffff8, 0xfffffffc, 0xffffffe0, 0xffffffec, 0xffffffd8):
+                            font_size = val
+                            break
     # 回退：字体名之后全部 1..200 浮点（旧规则）
     font_pos = None
     for pos, w, rl in words:
