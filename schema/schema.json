@@ -1,0 +1,80 @@
+{
+  "schema_version": "0.1",
+  "description": "Premiere Pro (.prproj) 通式映射表：元素名/ClassID → 语义角色。解析器按此表驱动；未见过的元素/ClassID 应降级保留（_raw），不得崩溃。",
+  "time": {
+    "ticks_per_second": 254016000000,
+    "note": "Premiere 标准时间刻度；帧率 = ticks_per_second / FrameRate(每帧刻度)"
+  },
+  "root": "PremiereData",
+  "element_roles": {
+    "Project": "project",
+    "ProjectSettings": "project_settings",
+    "RootProjectItem": "bin_root",
+    "ClipProjectItem": "bin_clip_item",
+    "BinProjectItem": "bin_item",
+    "Media": "media_asset",
+    "MasterClip": "master_clip",
+    "SubClip": "sub_clip",
+    "Sequence": "sequence",
+    "VideoTrackGroup": "track_group.video",
+    "AudioTrackGroup": "track_group.audio",
+    "DataTrackGroup": "track_group.data",
+    "VideoClipTrack": "track.video",
+    "AudioClipTrack": "track.audio",
+    "AudioMixTrack": "track.audio_mix",
+    "CaptionDataClipTrack": "track.caption",
+    "DataClipTrack": "track.data",
+    "VideoClipTrackItem": "clip_item.video",
+    "AudioClipTrackItem": "clip_item.audio",
+    "CaptionDataClipTrackItem": "clip_item.caption",
+    "DataClipTrackItem": "clip_item.data",
+    "VideoTransitionTrackItem": "transition.video",
+    "AudioTransitionTrackItem": "transition.audio",
+    "TranscriptClip": "caption.transcript",
+    "Markers": "markers",
+    "ClipLoggingInfo": "clip_logging_info",
+    "VideoMediaSource": "media_source.video",
+    "AudioMediaSource": "media_source.audio",
+    "DataMediaSource": "media_source.data",
+    "VideoComponentChain": "effects.video_chain",
+    "AudioComponentChain": "effects.audio_chain"
+  },
+  "classid_registry": {
+    "9e9abf7a-0918-49c2-91ae-991b5dde77bb": {"role": "track_group.video", "version": "13"},
+    "9b9238b9-53a8-4cc3-b03f-b36246d052e6": {"role": "track_group.audio", "version": "6"},
+    "f68dcd81-8805-11d5-af2d-9bfa89d4ddd4": {"role": "track.video", "version": "1"},
+    "368b0406-29e3-4923-9fcd-094fbf9a1089": {"role": "clip_item.video", "version": "6"},
+    "6a15d903-8739-11d5-af2d-9b7855ad8974": {"role": "sequence", "version": "11"},
+    "fb11c33a-b0a9-4465-aa94-b6d5db2628cf": {"role": "master_clip", "version": "11"},
+    "e0c58dc9-dbdd-4166-aef7-5db7e3f22e84": {"role": "sub_clip", "version": "5"},
+    "cb4e0ed7-aca1-4171-8525-e3658dec06dd": {"role": "bin_clip_item", "version": "1"},
+    "dbfd6653-24da-480e-a35e-ba45e9504e4b": {"role": "bin_item", "version": "1"},
+    "77ab7fdd-dcdf-465d-9906-7a330ca1e738": {"role": "clip_logging_info", "version": "8"},
+    "7a5c103e-f3ac-4391-b6b4-7cc3d2f9a7ff": {"role": "media_asset", "version": "28"},
+    "e64ddf74-8fac-4682-8aa8-0e0ca2248949": {"role": "media_source.video", "version": "2"},
+    "f588da05-fc2a-4fbc-9383-74d653b379e3": {"role": "media_source.audio", "version": "2"},
+    "ff36343e-4ece-4d37-ab61-e99b758f9d30": {"role": "media_source.data", "version": "1"},
+    "9e0179bb-153c-4884-b34b-eb7082f34384": {"role": "caption.transcript", "version": "2"},
+    "bee50706-b524-416c-9f03-b596ce5f6866": {"role": "markers", "version": "4"},
+    "0970e08a-f58f-4108-b29a-1a717b8e12e2": {"role": "effects.video_chain", "version": "3"},
+    "3cb131d1-d3c0-47ae-a19a-bdf75ea11674": {"role": "effects.audio_chain", "version": "3"}
+  },
+  "id_system": {
+    "note": "扁平 + 双 ID 系统。ObjectID(数字)与 ObjectUID(UUID)均可作定义；ObjectRef(数字)/ObjectURef(UUID)为引用。ObjectID 跨命名空间复用（Column 与内容共用计数器），解析须按上下文消歧：优先非 *Column 候选，或按 prefer 标签匹配。",
+    "definition_attrs": ["ObjectID", "ObjectUID"],
+    "reference_attrs": ["ObjectRef", "ObjectURef"],
+    "disambiguation": "non_column_first + prefer_tags"
+  },
+  "assembly": {
+    "sequence_to_groups": "Sequence{ObjectUID} → TrackGroups → TrackGroup{Index, Second.ObjectRef} → TrackGroupDef{ObjectID}",
+    "group_to_tracks": "TrackGroupDef → Tracks → Track{Index, ObjectURef} → TrackDef{ObjectUID}",
+    "track_to_items": "TrackDef → ClipTrack → ClipItems → TrackItems → TrackItem{Index, ObjectRef} → ClipItemDef{ObjectID}（有序，Index 即时间线顺序）",
+    "item_to_source": "ClipItemDef → ClipTrackItem → SubClip/MasterClip.ObjectRef → 素材定义",
+    "media_to_path": "素材定义 → Clip → VideoClip/AudioClip → Source.ObjectRef → *MediaSource → MediaSource → Media{ObjectURef} → Media(FilePath/ActualMediaFilePath)",
+    "caption_to_transcript": "CaptionDataClipTrackItem → SubClip → BFS → TranscriptClip"
+  },
+  "known_limitations": {
+    "caption_text_not_in_file": "字幕正文文本不存储在 .prproj 内（存放于媒体资产/独立 transcript 文件），仅可提取时间码与引用关系",
+    "classid_version_unknown": "未知 ClassID/Version 应降级为 _raw 保留原始信息，不中止解析（实测样本组合数 25~94，映射表可按需扩充）"
+  }
+}

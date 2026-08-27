@@ -4,6 +4,9 @@ examples/
 # ===== 解析产物输出目录 =====
 output/
 
+# ===== 临时/草稿 =====
+.cowork-temp/
+
 # ===== Python =====
 __pycache__/
 *.py[cod]

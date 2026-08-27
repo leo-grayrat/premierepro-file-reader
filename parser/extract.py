@@ -90,14 +90,18 @@ class Node:
 
     def find_refs(self) -> list[tuple[str, str, str]]:
         """子树中所有带 ObjectRef/ObjectURef 的 (标签, 引用值, 类型 ref|uref)，按文档序。"""
-        out: list[tuple[str, str, str]] = []
+        return [(t, r, k) for t, r, k, _ in self.find_refs_detailed()]
+
+    def find_refs_detailed(self) -> list[tuple[str, str, str, dict]]:
+        """同 find_refs，但附带每个引用节点的属性（可提取 Index 等在包装节点上的字段）。"""
+        out: list[tuple[str, str, str, dict]] = []
 
         def walk(n: dict):
             a = n.get("a", {})
             if "ObjectRef" in a:
-                out.append((n.get("t", ""), a["ObjectRef"], "ref"))
+                out.append((n.get("t", ""), a["ObjectRef"], "ref", a))
             if "ObjectURef" in a:
-                out.append((n.get("t", ""), a["ObjectURef"], "uref"))
+                out.append((n.get("t", ""), a["ObjectURef"], "uref", a))
             for c in n.get("c", []):
                 walk(c)
         walk(self.subtree)
@@ -252,7 +256,7 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
         track_groups = []
         for tg_tag, ref, gnode, kind in groups:
             tracks = []
-            for t_tag, t_ref, t_kind in gnode.find_refs():
+            for t_tag, t_ref, t_kind, t_attr in gnode.find_refs_detailed():
                 track_node = graph.resolve_ref(t_ref, t_kind)
                 if track_node is None:
                     continue
@@ -260,7 +264,7 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
                 if tkind is None:
                     continue
                 clips = []
-                for it_tag, it_ref, it_kind in track_node.find_refs():
+                for it_tag, it_ref, it_kind, it_attr in track_node.find_refs_detailed():
                     item_node = graph.resolve_ref(it_ref, it_kind)
                     if item_node is None or item_node.tag not in ITEM_TAGS:
                         continue
@@ -275,7 +279,7 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
                             break
                     src_node = graph.resolve_ref(*src_ref) if src_ref else None
                     clips.append({
-                        "index": item_node.attrs.get("Index") or it_ref,
+                        "index": it_attr.get("Index") or item_node.object_id,
                         "object_id": item_node.object_id,
                         "start_s": start, "end_s": end,
                         "duration_s": round(end - start, 6) if start is not None and end is not None else None,
@@ -286,7 +290,7 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
                         "source_kind": src_node.tag if src_node else None,
                     })
                 tracks.append({
-                    "kind": tkind, "index": track_node.attrs.get("Index"),
+                    "kind": tkind, "index": t_attr.get("Index"),
                     "object_uid": track_node.object_uid or (track_node.object_id),
                     "clip_count": len(clips),
                     "clips": clips,
@@ -311,7 +315,9 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
         "clip_count": sum(len(t["clips"]) for s in sequences for g in s["track_groups"] for t in g["tracks"]),
         "media_masterclip_count": len(media["master_clips"]),
         "media_subclip_count": len(media["sub_clips"]),
-        "caption_count": len(captions),
+        "caption_count": len(captions["transcripts"]),
+        "caption_item_count": len(captions["caption_items"]),
+        "marker_count": graph.tag_counts.get("Markers", 0),
     }
     return {
         "schema_version": "0.1",
@@ -370,19 +376,65 @@ def _media_path(graph: LightGraph, node: Node) -> str | None:
     return None
 
 
-def build_captions(graph: LightGraph) -> list[dict]:
-    """字幕：TranscriptClip 定义（含文本）。"""
-    out = []
+def _find_transcript_ref(graph: LightGraph, node: Node, max_hops: int = 6) -> str | None:
+    """从字幕项沿 SubClip → … BFS 找 TranscriptClip 引用（转写源）。"""
+    seen: set[int] = set()
+    frontier = [node]
+    for _ in range(max_hops):
+        nxt: list[Node] = []
+        for n in frontier:
+            if id(n) in seen:
+                continue
+            seen.add(id(n))
+            for tag, ref, kind in n.find_refs():
+                target = graph.resolve_ref(ref, kind)
+                if target is None:
+                    continue
+                if target.tag == "TranscriptClip":
+                    return ref
+                if target.tag in ("SubClip", "MasterClip", "TranscriptClip", "DataMediaSource"):
+                    nxt.append(target)
+        frontier = nxt
+    return None
+
+
+def build_captions(graph: LightGraph) -> dict:
+    """字幕层：
+    - caption_items: 字幕轨道上的剪辑项（CaptionDataClipTrackItem），含入出点时间码；
+    - transcripts: 旁白/字幕源（TranscriptClip → DataClip → Source → Media(标题/路径)）；
+    注意：字幕的正文文本不存储在 .prproj 内（存放于媒体资产/独立 transcript 文件），
+    此处仅提取时间码与引用关系。"""
+    items = []
+    for n in graph.all:
+        if n.tag == "CaptionDataClipTrackItem":
+            start = ticks_to_seconds(_first(n.find_leaves("Start")))
+            end = ticks_to_seconds(_first(n.find_leaves("End")))
+            tr_ref = _find_transcript_ref(graph, n)
+            items.append({"object_id": n.object_id, "start_s": start, "end_s": end,
+                          "transcript_ref": tr_ref})
+    transcripts = []
     for n in graph.all:
         if n.tag == "TranscriptClip" and n.object_id:
-            text = _first(n.find_leaves("Text")) or _first(n.find_leaves("CaptionText"))
-            out.append({"object_id": n.object_id, "text": text})
-    return out
+            transcripts.append({
+                "object_id": n.object_id,
+                "in_point": _first(n.find_leaves("InPoint")),
+                "out_point": _first(n.find_leaves("OutPoint")),
+                "clip_id": _first(n.find_leaves("ClipID")),
+            })
+    return {"caption_items": items, "transcripts": transcripts}
 
 
 # ============================================================
 # CLI
 # ============================================================
+def load_model(path: Path) -> dict:
+    """解析 .prproj -> 语义模型（不写文件，供 MCP 服务复用）。"""
+    raw = path.read_bytes()
+    xml_bytes = raw if not raw.startswith(b"\x1f\x8b") else gzip.decompress(raw)
+    graph = scan(xml_bytes)
+    return build_model(graph, str(path))
+
+
 def run(path: Path, out_dir: Path, report: bool) -> dict:
     raw = path.read_bytes()
     if not raw.startswith(b"\x1f\x8b"):

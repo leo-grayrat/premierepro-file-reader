@@ -24,7 +24,14 @@
 ```
 premierepro-file-reader/
 ├── parser/        # .prproj 解包 / 解析器 → 结构化 JSON
-├── mcp_server/    # 本地 MCP 服务，暴露领域工具
+│   ├── extract.py       # 正式解析器：流式扫描 + 引用图重建(通式)
+│   ├── analyze.py       # 多样本差分分析(通式验证)
+│   └── unpack_prproj.py # 解压+dump 节点清单(诊断)
+├── mcp_server/    # 本地 MCP 服务（stdio，纯标准库）
+│   ├── server.py        # 5 个领域工具
+│   └── test_client.py   # 冒烟测试客户端
+├── schema/        # shema.json: 元素/ClassID → 语义角色映射表
+├── docs/          # writeback.md 写回可行性报告
 ├── examples/      # 真实 .prproj 样本（只读，git 忽略，不提交）
 ├── output/        # 解析产物输出目录（git 忽略）
 └── README.md
@@ -34,16 +41,32 @@ premierepro-file-reader/
 
 - 样本文件（`examples/`）**只读**：不移动、不删除、不改写；解析产物写到 `output/`。
 - 不依赖 Adobe 云 / 正版账户，全本地、离线、免费。
-- L0 写回（改完再压回 `.prproj`）有版本兼容风险，本阶段**不做可靠写回**。
+- L0 写回（改完再压回 `.prproj`）有版本兼容风险，本阶段**不做可靠写回**（详见 docs/writeback.md）。
 - 所有改动只在当前仓库内进行，不动系统 / 软件安装目录。
 
 ## 开发推进（逐步确认）
 
 1. ✅ 初始化仓库骨架（parser/、mcp_server/）+ .gitignore + README
-2. 解压脚本：识别 `.prproj` 为 gzip 流 → 解压 XML → dump 顶层节点清单
-3. 分析 dump，确认对象模型（序列 / 轨道 / 剪辑 / 字幕落在哪些节点）→ 写正式解析器
-4. 解析器出 JSON → 包成 MCP 服务
+2. ✅ 解压脚本：识别 `.prproj` 为 gzip 流 → 解压 XML → dump 顶层节点清单
+3. ✅ 分析 dump，确认对象模型（序列 / 轨道 / 剪辑 / 字幕落在哪些节点）
+4. ✅ 正式解析器（extract.py）：流式扫描 + 引用图重建 → 结构化 JSON
+5. ✅ 多样本差分分析：13 个样本验证通式
+6. ✅ schema/schema.json 映射表（ClassID/Version 容错）
+7. ✅ MCP 服务（getProjectState/listSequences/listTracks/findClip/getCaptions）
+8. ✅ 写回可行性报告（docs/writeback.md）
+
+## 用法
+
+```bash
+# 解析某工程 → output/<名>.json + 可读状态报告
+python parser/extract.py examples/国防/nd.prproj --report
+
+# MCP 服务
+python mcp_server/server.py
+# 冒烟测试
+python mcp_server/test_client.py <样本.prproj>
+```
 
 ## Python 环境
 
-- 建议 Python 3.10+，依赖见后续 `requirements.txt`（现阶段暂不引入）。
+- Python 3.10+，仅标准库（无第三方依赖）。
