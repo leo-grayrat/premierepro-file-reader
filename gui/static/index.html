@@ -383,11 +383,40 @@ function renderMedia(){
 }
 
 /* ---- 字幕 ---- */
-let capIdx=0,capTimer=null;
+let capIdx=0,capTimer=null,capItems=[];
+function collectTextLayers(m){
+  const out=[];
+  for(const seq of m.sequences||[]){
+    for(const g of seq.track_groups||[]){
+      for(const t of g.tracks||[]){
+        for(const c of t.clips||[]){
+          const tl=c.text_layer;
+          if(tl&&tl.text!=null){
+            out.push({kind:'大字幕', seq:seq.name, start_s:c.start_s, end_s:c.end_s, text:tl.text, font:tl.font, font_size:tl.font_size,
+                      position:c.motion?c.motion.position:null, scale:c.motion?c.motion.scale:null});
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+function mergedCapItems(){
+  const m=state.model; if(!m) return [];
+  const cap=(m.captions.caption_items||[]).map(x=>({kind:'字幕', seq:null, start_s:x.start_s, end_s:x.end_s, text:x.text, font:x.font, font_size:x.font_size, style_floats:x.style_floats}));
+  const txt=collectTextLayers(m);
+  return [...cap, ...txt].sort((a,b)=>((a.start_s??9e9)-(b.start_s??9e9)));
+}
+function capPosStyle(sel){
+  const p=sel&&sel.position?String(sel.position).split(':').map(Number):null;
+  if(p&&p.length===2&&!isNaN(p[0])&&!isNaN(p[1])) return `left:${(p[0]*100).toFixed(2)}%;top:${(p[1]*100).toFixed(2)}%;transform:translate(-50%,-50%);bottom:auto;`;
+  return '';
+}
 function renderCaptions(){
   stopCap();
   const c=state.model.captions,q=state.q.toLowerCase();
-  const items=c.caption_items;
+  capItems=mergedCapItems();
+  const items=capItems;
   if(capIdx>=items.length) capIdx=0;
   const sel=items[capIdx];
   // —— 预览面板（按字体/字号/画布比例渲染） ——
@@ -399,25 +428,25 @@ function renderCaptions(){
   const fontStatus=allFonts.map(f=>({f,eff:fontEff(f)}));
   const missing=fontStatus.filter(x=>!x.eff.ok).map(x=>x.f);
   const fontBadge=fontStatus.map(x=>`<span class="chip ${x.eff.ok?'':'warn'}">${esc(x.f)} → ${x.eff.ok?esc(x.eff.name)+(x.eff.mapped?' (映射)':'')+' ✓':'✗ 未装→回退雅黑'}</span>`).join('');
-  const panel=`<div class="seqbox"><h3>🎞 字幕预览 <span class="muted">按解码字体/字号渲染于 1920×1080 画布（等比例）；位置/颜色按数据（见样式说明）</span></h3>`
+  const panel=`<div class="seqbox"><h3>🎞 字幕预览 <span class="muted">字幕轨 + 视频轨大字幕，按解码字体/字号渲染（大字幕含 Motion 实际位置）；位置/颜色按数据（见样式说明）</span></h3>`
     +`<div class="cap-panel" id="capPanel">`
     +`<div class="cap-guide" style="top:10%">▲ 上安全区</div><div class="cap-guide" style="top:50%">◉ 中心</div><div class="cap-guide" style="top:90%">▼ 下安全区</div>`
     +`<div class="cap-time" id="capTime">${sel?(fmtS(sel.start_s)+' → '+fmtS(sel.end_s)):'—'}</div>`
-    +`<div class="cap-no">第 ${capIdx+1}/${items.length} 条</div>`
-    +`<div class="cap-text" id="capText" style="font-family:${fontStack(sel&&sel.font)};font-size:${fsz}px">${sel?esc(sel.text||'（空字幕）'):'—'}</div>`
+    +`<div class="cap-no">第 ${capIdx+1}/${items.length} 条 · ${sel?esc(sel.kind):''}</div>`
+    +`<div class="cap-text" id="capText" style="font-family:${fontStack(sel&&sel.font)};font-size:${fsz}px;${capPosStyle(sel)}">${sel?esc(sel.text||'（空字幕）'):'—'}</div>`
     +`<div class="cap-bar"><i id="capProg"></i></div>${marks}</div>`
-    +`<div class="row" style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center"><button class="ghost" id="capPrev">⏮ 上一条</button><button id="capPlay">▶ 播放</button><button class="ghost" id="capNext">下一条 ⏭</button><span class="muted" style="font-size:12px">点击表格行选中；样式说明：<b>位置</b> 底部中心(默认，数据中无其他位置记录) · <b>颜色</b> 白色(未检出显式颜色字段，推测默认) · <b>描边</b> 黑边模拟</span></div>`
+    +`<div class="row" style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center"><button class="ghost" id="capPrev">⏮ 上一条</button><button id="capPlay">▶ 播放</button><button class="ghost" id="capNext">下一条 ⏭</button><span class="muted" style="font-size:12px">点击表格行选中；字幕轨=底部居中(默认)；<b>大字幕按 Motion 实际位置渲染</b>；颜色 白色(未检出，推测默认) · 描边 黑边模拟</span></div>`
     +`<p class="hint">字体映射与安装状态：${fontBadge||'—'}${missing.length?`<br>⚠ 以下字体本机未安装（映射表也无匹配），自动回退：${missing.map(esc).join('、')}`:''} · PR 内部名→系统族名经 /api/fonts 官方清单+归一化规则自动匹配</p></div>`;
-  // —— 表格（文本按对应字体渲染） ——
-  let out=`<div class="tbl-wrap"><table><tr><th>#</th><th>文本（按字体渲染）</th><th>字体</th><th>字号</th><th>入点</th><th>出点</th><th>时长</th></tr>`;
+  // —— 合并表格（字幕轨 + 大字幕） ——
+  let out=`<div class="tbl-wrap"><table><tr><th>#</th><th>源</th><th>文本（按字体渲染）</th><th>字体</th><th>字号</th><th>位置</th><th>入点</th><th>出点</th></tr>`;
   let idx=0;
   items.forEach((x,i)=>{
-    if(q&&!String(x.text||x.transcript_ref||'').toLowerCase().includes(q)) return;
+    if(q&&!String(x.text||'').toLowerCase().includes(q)) return;
     idx++;
     const fs=x.font_size?Math.max(12,Math.min(26,x.font_size*0.4)):14;
-    out+=`<tr class="${i===capIdx?'sel':''}" data-i="${i}" tabindex="0" role="button" aria-label="选中字幕 ${idx}: ${esc(x.text||'空')}" onclick="selectCap(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCap(${i});}" style="cursor:pointer"><td>${idx}</td><td><span style="font-family:${fontStack(x.font)};font-size:${fs}px" title="字体 ${esc(x.font||'')} 字号 ${esc(x.font_size??'')}">${esc(x.text||'<span class="muted">(空)</span>')}</span></td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td><td>${fmtD(x.end_s!=null&&x.start_s!=null?(x.end_s-x.start_s):null)}</td></tr>`;
+    out+=`<tr class="${i===capIdx?'sel':''}" data-i="${i}" tabindex="0" role="button" aria-label="选中${x.kind} ${idx}: ${esc(x.text||'空')}" onclick="selectCap(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCap(${i});}" style="cursor:pointer"><td>${idx}</td><td><span class="chip">${esc(x.kind)}</span></td><td><span style="font-family:${fontStack(x.font)};font-size:${fs}px" title="字体 ${esc(x.font||'')} 字号 ${esc(x.font_size??'')}">${esc(x.text||'<span class="muted">(空)</span>')}</span>${x.seq?`<div class="muted" style="font-size:11px">${esc(x.seq)}</div>`:''}</td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}</td><td class="muted mono" style="font-size:12px">${x.position?posPct(x.position):'—'}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td></tr>`;
   });
-  out+=`</table></div><p class="hint">共 ${items.length} 条字幕：文本/字体已解码；<b>字号</b>为字体名后首个 20..200 整数浮点的启发式候选(样本实测 30/32/48/128)；<b>颜色</b>未在二进制/组件链中检出显式字段(推测默认白色)。转写源 ${c.transcripts.length} 条。注意：字幕源当前不在序列时间线上（独立存储），不影响预览。</p>`;
+  out+=`</table></div><p class="hint">共 ${items.length} 条（字幕轨 ${(c.caption_items||[]).length} + 视频轨大字幕 ${items.length-(c.caption_items||[]).length}）：文本/字体已解码；<b>字号</b>为字体名后首个 20..200 整数浮点的启发式候选(样本实测 30/32/48/128)；<b>颜色</b>未检出(推测默认白色)；大字幕按 Motion 实际位置渲染。注意：字幕源当前不在序列时间线上（独立存储），不影响预览。</p>`;
   // 标题/图形文本（非字幕 Block）
   const g=(c.graphic_texts||[]).filter(x=>!q||String(x.text||'').toLowerCase().includes(q));
   if(g.length){
@@ -432,10 +461,10 @@ function renderCaptions(){
 }
 function bindCapCtrls(){
   $('#capPrev').onclick=()=>{stopCap();selectCap(Math.max(0,capIdx-1));};
-  $('#capNext').onclick=()=>{stopCap();selectCap(Math.min(state.model.captions.caption_items.length-1,capIdx+1));};
+  $('#capNext').onclick=()=>{stopCap();selectCap(Math.min(capItems.length-1,capIdx+1));};
   $('#capPlay').onclick=()=>{
     if(capTimer){stopCap();return;}
-    const items=state.model.captions.caption_items;
+    const items=capItems.length?capItems:mergedCapItems();
     capTimer=setInterval(()=>{selectCap((capIdx+1)%items.length);},1500);
     $('#capPlay').textContent='⏸ 暂停';
   };
@@ -443,16 +472,16 @@ function bindCapCtrls(){
 function stopCap(){if(capTimer){clearInterval(capTimer);capTimer=null;const b=$('#capPlay');if(b)b.textContent='▶ 播放';}}
 function selectCap(i){
   capIdx=i;
-  const items=state.model.captions.caption_items, x=items[i];
+  const items=capItems.length?capItems:mergedCapItems(), x=items[i];
   const pW=($('#capPanel')||{}).offsetWidth||900, scale=pW/1920;
   const fsz=(x&&x.font_size)?(x.font_size*scale):24*scale;
   document.querySelectorAll('#content tr.sel').forEach(r=>r.classList.remove('sel'));
   const row=document.querySelector(`#content tr[data-i="${i}"]`);
   if(row) row.classList.add('sel');
   const capText=$('#capText');
-  if(capText){capText.style.fontFamily=fontStack(x&&x.font);capText.style.fontSize=fsz+'px';capText.textContent=(x&&x.text)||'（空字幕）';}
+  if(capText){capText.style.fontFamily=fontStack(x&&x.font);capText.style.fontSize=fsz+'px';capText.style.cssText=(capText.getAttribute('style')||'').replace(/left:.*?bottom:auto;?/,'')+capPosStyle(x);capText.textContent=(x&&x.text)||'（空字幕）';}
   const capTime=$('#capTime');if(capTime)capTime.textContent=(x&&x.start_s!=null)?(fmtS(x.start_s)+' → '+fmtS(x.end_s)):'—';
-  const capNo=document.querySelector('.cap-no');if(capNo)capNo.textContent=`第 ${i+1}/${items.length} 条`;
+  const capNo=document.querySelector('.cap-no');if(capNo)capNo.textContent=`第 ${i+1}/${items.length} 条 · ${x?x.kind:''}`;
   document.querySelectorAll('.cap-mark').forEach((m,j)=>m.classList.toggle('on',j===i));
 }
 

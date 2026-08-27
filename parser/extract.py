@@ -780,20 +780,25 @@ def _decode_caption_payload(b64: str | None) -> dict:
     for m in re.finditer(run_re, s):
         run_pos.append((len(s[:m.start()].encode("utf-8")), m.group()))
     # ASCII 词表(带位置) —— 字体 = 文本区前最后一个合法词（排除 AnimationType 等样式名/杂质）
-    words: list[tuple[int, str]] = []
+    words: list[tuple[int, str, int]] = []
     for m in re.finditer(rb"[\x20-\x7e]{2,}", b):
-        words.append((m.start(), m.group().decode("ascii", errors="ignore").strip()))
+        raw = m.group()
+        words.append((m.start(), raw.decode("ascii", errors="ignore").strip(), len(raw)))
     def font_like(w: str) -> bool:
+        letters = re.findall(r"[a-zA-Z]", w)
         return (bool(w) and w not in _CAPTION_JUNK_WORDS
-                and bool(re.fullmatch(r"[A-Za-z][A-Za-z0-9 .-]{2,}", w))
-                and len(re.findall(r"[a-zA-Z]", w)) >= 3)
+                and len(letters) >= 3
+                and len(set(letters)) >= 2
+                and bool(re.fullmatch(r"[A-Za-z][A-Za-z0-9 .-]{2,}", w)))
     font = None
     if text_zone is not None:
-        for pos, w in words:
-            if pos < text_zone and font_like(w):
+        for pos, w, rl in words:
+            # 字体名后必跟二进制结构(NUL 开头)；文本开头的 ASCII 词(如 "ACG使用"/"Reddit帖子")其
+            # 后跟 UTF-8 中文，不是字体名 -> 排除
+            if pos < text_zone and font_like(w) and pos + rl < len(b) and b[pos + rl] == 0x00:
                 font = w  # 覆盖式：文本区前的最后一个
     if font is None:
-        for _pos, w in words:
+        for pos, w, rl in words:
             if font_like(w):
                 font = w
                 break
@@ -819,14 +824,14 @@ def _decode_caption_payload(b64: str | None) -> dict:
     if any(re.search(r"[^\x00-\x7f]", t) for t in texts):
         texts = [t for t in texts if re.search(r"[^\x00-\x7f]", t)]
     # 标题动画标记: 孤立 'A' run 丢弃; AnimationType 标题的正文首 run 去除 'A ' 前缀
-    has_anim = any(w == "AnimationType" for _p, w in words)
+    has_anim = any(w == "AnimationType" for _p, w, _rl in words)
     if has_anim:
         texts = [t for t in texts if t != "A"]
         if texts and texts[0].startswith("A "):
             texts[0] = texts[0][2:] or texts[0]
     # 样式浮点：仅取字体名之后，避免误抓布局常量(2/12/6/3/100 等)
     font_pos = None
-    for pos, w in words:
+    for pos, w, rl in words:
         if w == font and (font_pos is None or pos < font_pos):
             font_pos = pos
     style_floats: list[float] = []
