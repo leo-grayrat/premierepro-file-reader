@@ -897,8 +897,16 @@ def _decode_caption_payload(b64: str | None) -> dict:
         cs = cs0.strip()
         if not cs or cs in junk:
             continue
+        # 结构残留前缀清理（float/字符表的 ASCII 残留: HC48<@/AHLPT/DHL>/B<@DH/Atx|</pBx|8 等）
+        cs = re.sub(r"^(?:HC[\d<@`]*|AHLPT|DHL\w*|B<@\w*|Atx\w*|pB\w*)[<@|`]{0,4}[\s]*", "", cs)
+        if not cs:
+            continue
         if font_pos is not None and pos < font_pos:
             continue  # 字体名之前的结构区
+        # 样式段浮点残留：run 前 24B 内出现 float 4.0 标记 → 该 run 是字号/样式段的 ASCII 残留
+        # （如 HC48<@=float200.0字节48 43+数字、DHL>、pBx|8）；真文本 run 前是 run 头(无4.0)
+        if pos >= 24 and b"\x00\x00\x80\x40" in b[pos - 24: pos]:
+            continue
         # 词类: 真正字体名(=font)或文本区前的长结构词(AnimationType 等)不进正文；文本区内词例外
         if re.fullmatch(r"[A-Za-z][A-Za-z0-9 .-]{2,}", cs) and re.search(r"[a-zA-Z]", cs):
             if cs == font or (text_zone is not None and pos < text_zone and len(cs) >= 8):
