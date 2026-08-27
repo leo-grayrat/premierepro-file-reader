@@ -661,18 +661,19 @@ def _clip_text_layer(graph: LightGraph, item_node: Node) -> dict | None:
                                 d = _decode_caption_payload(b64)
                                 if d.get("text") or d.get("font"):
                                     obj.update(d)
-                                # 样式段 4.0 后值（int 或 float）一律为布局值非字号（golden[颜色.prproj]铁证：
-                                # 4 行同字号 100 但各 run 样式段值 16/32/28 各异）；字号由组件缩放决定
-                                obj["font_size"] = None
+                                # 字号由每 run 样式段 4.0 后 float 决定（六档金标准验证）；无则沿用 obj_scale 兜底
+                                if obj.get("font_size") is None and obj.get("run_sizes"):
+                                    obj["font_size"] = obj["run_sizes"][0]
                         elif nm == "位置" and val:
                             obj["obj_position"] = val
                         elif nm == "缩放" and val:
                             obj["obj_scale"] = val
-                            # 大字幕显示大小 = 组件缩放%（100→100px 基准，PR 默认字号）
-                            try:
-                                obj["font_size"] = round(float(val))
-                            except (TypeError, ValueError):
-                                pass
+                            # 组件缩放 = 默认字幕展示大小；仅当样式段无 float 字号时兜底(100→100px)
+                            if obj.get("font_size") is None:
+                                try:
+                                    obj["font_size"] = round(float(val))
+                                except (TypeError, ValueError):
+                                    pass
                     if obj.get("text") or obj.get("font"):
                         obj["color"] = _hue_byte_to_hex(obj.get("hue_byte"))
                         return obj
@@ -929,54 +930,43 @@ def _decode_caption_payload(b64: str | None) -> dict:
             font_pos = pos
     style_floats: list[float] = []
     font_size = None
-    # 版式锚点规则（字幕块与源文本框通用）：锚 36 00 00 00 02 00 00 00 后出现 float 4.0，
-    # 4.0 之后的第一个值若在 20..250 即字号——兼容 int(40/188) 与 float(48.0) 两种编码
-    anchor = b.find(b"\x36\x00\x00\x00\x02\x00\x00\x00")
-    if anchor >= 0:
-        seg = b[anchor + 8: anchor + 96]
-        # 规则1: 4.0 后第一值
-        for off in range(0, len(seg) - 7):
-            fv = struct.unpack_from("<f", seg, off)[0]
-            if abs(fv - 4.0) < 1e-6:
-                u = struct.unpack_from("<I", seg, off + 4)[0]
-                ff = struct.unpack_from("<f", seg, off + 4)[0]
-                if 20 <= ff <= 250 and abs(ff - round(ff)) < 1e-6:
-                    font_size = round(ff, 2)
-                elif 20 <= u <= 250:
-                    font_size = u
-                break
-        # 规则2: 无 4.0 标记时，样式段中第一个 20..250 值且其后跟着负偏移(行数组) → 字号
-        if font_size is None:
+    # 字号判定（2026-08-27 六档金标准[字号.prproj]铁证）：每个 run 样式段 4.0 后的 float 整值 = 字号
+    # （实测 5.0/20.0/33.0/50.0/60.0/100.0 精确对应各 run）；int(16/32/28) 为布局值非字号。
+    run_sizes: list[float] = []
+    for m in re.finditer(rb"[\x20-\x7e]{2,}", b):
+        pos = m.start()
+        idx = b.find(b"\x00\x00\x80\x40", pos)
+        if idx < 0 or idx > pos + 230 or idx + 8 > len(b):
+            continue
+        v = struct.unpack_from("<f", b, idx + 4)[0]
+        if 5 <= v <= 300 and abs(v - round(v)) < 1e-6:
+            run_sizes.append(round(v, 1))
+    if run_sizes:
+        font_size = run_sizes[0]
+    # 回退（字幕轨等无多 run 结构）：36-02 锚后 4.0 后 float
+    if font_size is None:
+        anchor = b.find(b"\x36\x00\x00\x00\x02\x00\x00\x00")
+        if anchor >= 0:
+            seg = b[anchor + 8: anchor + 96]
             for off in range(0, len(seg) - 7):
-                u = struct.unpack_from("<I", seg, off)[0]
-                ff = struct.unpack_from("<f", seg, off)[0]
-                val = None
-                if 20 <= ff <= 250 and abs(ff - round(ff)) < 1e-6:
-                    val = round(ff, 2)
-                elif 20 <= u <= 250:
-                    val = u
-                if val is not None:
-                    nxt = struct.unpack_from("<I", seg, off + 4)[0]
-                    if nxt in (0xfffffff4, 0xfffffff8, 0xfffffffc, 0xffffffe0, 0xffffffec, 0xffffffd8):
-                        font_size = val
-                        break
-                    if off + 8 <= len(seg) - 3:
-                        nxt2 = struct.unpack_from("<I", seg, off + 8)[0]
-                        if nxt2 in (0xfffffff4, 0xfffffff8, 0xfffffffc, 0xffffffe0, 0xffffffec, 0xffffffd8):
-                            font_size = val
-                            break
-    # 回退：字体名之后全部 1..200 浮点（旧规则）
-    font_pos = None
+                fv = struct.unpack_from("<f", seg, off)[0]
+                if abs(fv - 4.0) < 1e-6:
+                    ff = struct.unpack_from("<f", seg, off + 4)[0]
+                    if 5 <= ff <= 300 and abs(ff - round(ff)) < 1e-6:
+                        font_size = round(ff, 2)
+                    break
+    # 旧规则回退：字体名之后 1..200 浮点整值
+    fpos2 = None
     for pos, w, rl in words:
-        if w == font and (font_pos is None or pos < font_pos):
-            font_pos = pos
+        if w == font and (fpos2 is None or pos < fpos2):
+            fpos2 = pos
     for off in range(0, len(b) - 4):
         v = struct.unpack_from("<f", b, off)[0]
         if 1 <= v <= 200 and abs(v - round(v)) < 1e-6:
-            if font_pos is not None and off <= font_pos:
+            if fpos2 is not None and off <= fpos2:
                 continue
             style_floats.append(round(v, 3))
-            if 20 <= v <= 200 and font_size is None:
+            if 5 <= v <= 200 and font_size is None:
                 font_size = round(v, 2)
     if font_size is not None:
         font_size = round(font_size, 2)
@@ -984,7 +974,7 @@ def _decode_caption_payload(b64: str | None) -> dict:
     colors = _extract_run_colors(b)
     return {"text": " ".join(texts) if texts else None, "font": font,
             "font_size": font_size, "style_floats": style_floats,
-            "colors": colors, "hue_byte": _extract_hue_byte(b)}
+            "colors": colors, "hue_byte": _extract_hue_byte(b), "run_sizes": run_sizes}
 
 
 def _caption_block_data(graph: LightGraph, item: Node) -> dict:

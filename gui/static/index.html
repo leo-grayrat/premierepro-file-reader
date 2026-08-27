@@ -392,7 +392,7 @@ function collectTextLayers(m){
         for(const c of t.clips||[]){
           const tl=c.text_layer;
           if(tl&&tl.text!=null){
-            out.push({kind:'大字幕', seq:seq.name, start_s:c.start_s, end_s:c.end_s, text:tl.text, font:tl.font, font_size:tl.font_size,
+            out.push({kind:'大字幕', seq:seq.name, start_s:c.start_s, end_s:c.end_s, text:tl.text, font:tl.font, font_size:tl.font_size, run_sizes:tl.run_sizes,
                       position:c.motion?c.motion.position:null, scale:c.motion?c.motion.scale:null, color:tl.color});
           }
         }
@@ -444,7 +444,7 @@ function renderCaptions(){
     if(q&&!String(x.text||'').toLowerCase().includes(q)) return;
     idx++;
     const fs=x.font_size?Math.max(12,Math.min(26,x.font_size*0.4)):14;
-    out+=`<tr class="${i===capIdx?'sel':''}" data-i="${i}" tabindex="0" role="button" aria-label="选中${x.kind} ${idx}: ${esc(x.text||'空')}" onclick="selectCap(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCap(${i});}" style="cursor:pointer"><td>${idx}</td><td><span class="chip">${esc(x.kind)}</span></td><td><span style="font-family:${fontStack(x.font)};font-size:${fs}px;color:${x.color?esc(x.color):'#fff'}" title="字体 ${esc(x.font||'')} 字号 ${esc(x.font_size??'')} 颜色 ${esc(x.color||'白(默认)')}">${esc(x.text||'<span class="muted">(空)</span>')}</span>${x.seq?`<div class="muted" style="font-size:11px">${esc(x.seq)}</div>`:''}</td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}</td><td>${x.color?`<span class="swatch" style="background:${x.color}"></span><span class="mono">${x.color}</span>`:'<span class="muted">白(默认)</span>'}</td><td class="muted mono" style="font-size:12px">${x.position?posPct(x.position):'—'}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td></tr>`;
+    out+=`<tr class="${i===capIdx?'sel':''}" data-i="${i}" tabindex="0" role="button" aria-label="选中${x.kind} ${idx}: ${esc(x.text||'空')}" onclick="selectCap(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCap(${i});}" style="cursor:pointer"><td>${idx}</td><td><span class="chip">${esc(x.kind)}</span></td><td><span style="font-family:${fontStack(x.font)};font-size:${fs}px;color:${x.color?esc(x.color):'#fff'}" title="字体 ${esc(x.font||'')} 字号 ${esc(x.font_size??'')} 颜色 ${esc(x.color||'白(默认)')}">${esc(x.text||'<span class="muted">(空)</span>')}</span>${x.seq?`<div class="muted" style="font-size:11px">${esc(x.seq)}</div>`:''}</td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}${x.run_sizes&&x.run_sizes.length>1?`<div class="muted mono" style="font-size:11px">${x.run_sizes.join('·')}</div>`:''}</td><td>${x.color?`<span class="swatch" style="background:${x.color}"></span><span class="mono">${x.color}</span>`:'<span class="muted">白(默认)</span>'}</td><td class="muted mono" style="font-size:12px">${x.position?posPct(x.position):'—'}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td></tr>`;
   });
   out+=`</table></div><p class="hint">共 ${items.length} 条（字幕轨 ${(c.caption_items||[]).length} + 视频轨大字幕 ${items.length-(c.caption_items||[]).length}）：文本/字体已解码；<b>字号</b>为字体名后首个 20..200 整数浮点的启发式候选(样本实测 30/32/48/128)；<b>颜色</b>未检出(推测默认白色)；大字幕按 Motion 实际位置渲染。注意：字幕源当前不在序列时间线上（独立存储），不影响预览。</p>`;
   // 标题/图形文本（非字幕 Block）
