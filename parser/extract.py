@@ -647,16 +647,26 @@ def _clip_text_layer(graph: LightGraph, item_node: Node) -> dict | None:
                     continue
                 mn = _first(t.find_leaves("MatchName"))
                 if mn == "AE.ADBE Text" or (mn or "").endswith(".Text"):
+                    obj: dict = {}
                     for _t2, _r2, _k2 in t.find_refs():
                         pn = graph.resolve_ref(_r2, _k2)
                         if pn is None:
                             continue
-                        if _first(pn.find_leaves("Name")) == "源文本":
+                        nm = _first(pn.find_leaves("Name"))
+                        kf = _first(pn.find_leaves("StartKeyframe")) or ""
+                        val = kf.split(",")[1] if "," in kf else None
+                        if nm == "源文本":
                             b64 = _first(pn.find_leaves("StartKeyframeValue"))
                             if b64:
                                 d = _decode_caption_payload(b64)
                                 if d.get("text") or d.get("font"):
-                                    return d
+                                    obj.update(d)
+                        elif nm == "位置" and val:
+                            obj["obj_position"] = val
+                        elif nm == "缩放" and val:
+                            obj["obj_scale"] = val
+                    if obj.get("text") or obj.get("font"):
+                        return obj
                 nxt.append(t)
         frontier = nxt
     return None
@@ -836,6 +846,26 @@ def _decode_caption_payload(b64: str | None) -> dict:
             font_pos = pos
     style_floats: list[float] = []
     font_size = None
+    # 版式锚点规则（字幕块与源文本框通用）：锚 36 00 00 00 02 00 00 00 后出现 float 4.0，
+    # 4.0 之后的第一个值若在 20..250 即字号——兼容 int(40/188) 与 float(48.0) 两种编码
+    anchor = b.find(b"\x36\x00\x00\x00\x02\x00\x00\x00")
+    if anchor >= 0:
+        seg = b[anchor + 8: anchor + 80]
+        for off in range(0, len(seg) - 7):
+            fv = struct.unpack_from("<f", seg, off)[0]
+            if abs(fv - 4.0) < 1e-6:
+                u = struct.unpack_from("<I", seg, off + 4)[0]
+                ff = struct.unpack_from("<f", seg, off + 4)[0]
+                if 20 <= ff <= 250 and abs(ff - round(ff)) < 1e-6:
+                    font_size = round(ff, 2)
+                elif 20 <= u <= 250:
+                    font_size = u
+                break
+    # 回退：字体名之后全部 1..200 浮点（旧规则）
+    font_pos = None
+    for pos, w, rl in words:
+        if w == font and (font_pos is None or pos < font_pos):
+            font_pos = pos
     for off in range(0, len(b) - 4):
         v = struct.unpack_from("<f", b, off)[0]
         if 1 <= v <= 200 and abs(v - round(v)) < 1e-6:
@@ -844,6 +874,8 @@ def _decode_caption_payload(b64: str | None) -> dict:
             style_floats.append(round(v, 3))
             if 20 <= v <= 200 and font_size is None:
                 font_size = round(v, 2)
+    if font_size is not None:
+        font_size = round(font_size, 2)
     return {"text": " ".join(texts) if texts else None, "font": font,
             "font_size": font_size, "style_floats": style_floats}
 
