@@ -674,9 +674,6 @@ def _clip_text_layer(graph: LightGraph, item_node: Node) -> dict | None:
                             except (TypeError, ValueError):
                                 pass
                     if obj.get("text") or obj.get("font"):
-                        if obj.get("colors"):
-                            c = obj["colors"][0]
-                            obj["color"] = "#%02x%02x%02x" % tuple(int(round(x * 255)) for x in c[:3])
                         return obj
                 nxt.append(t)
         frontier = nxt
