@@ -40,7 +40,14 @@
 *{box-sizing:border-box}
 html,body{overflow-x:clip}
 body{margin:0;background:var(--color-paper);color:var(--color-ink);font:400 var(--text-sm)/1.55 var(--font-body);-webkit-font-smoothing:antialiased}
+::selection{background:oklch(45% 0.12 248 / .55);color:var(--color-ink)}
+*{scrollbar-width:thin;scrollbar-color:var(--color-rule) transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--color-rule);border-radius:6px;border:2px solid var(--color-paper)}
+::-webkit-scrollbar-thumb:hover{background:var(--color-neutral)}
+::-webkit-scrollbar-track{background:transparent}
 :focus-visible{outline:2px solid var(--color-focus);outline-offset:2px;border-radius:2px}
+tr[data-i]:focus-visible{outline:2px solid var(--color-focus);outline-offset:-2px}
 
 /* — 顶栏 masthead（Pr 工作区标题栏） — */
 header{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:var(--space-sm);padding:0 var(--space-md);height:46px;background:var(--color-paper-2);border-bottom:1px solid var(--color-rule)}
@@ -308,6 +315,15 @@ function renderTimeline(){
 }
 
 /* ---- 时间线图（可视化条） ---- */
+/* 时间线颜色：从 CSS token 读取（Pr 轨道色语义），避免 JS 硬编码 hex */
+let tlCols=null;
+function trackColors(){
+  if(tlCols) return tlCols;
+  const cs=getComputedStyle(document.documentElement);
+  tlCols={video:cs.getPropertyValue('--tl-video').trim()||'#4ea1ff',audio:cs.getPropertyValue('--tl-audio').trim()||'#3ecf8e',caption:cs.getPropertyValue('--tl-caption').trim()||'#ffb84e',data:cs.getPropertyValue('--tl-data').trim()||'#8fa0c0',audio_mix:cs.getPropertyValue('--tl-mix').trim()||'#b07dff'};
+  return tlCols;
+}
+function hexA(hex,a){const m=hex.match(/oklch\(([^)]+)\)/);if(m)return 'oklch('+m[1]+' / '+a+')';return hex+'44';}
 function renderTlviz(){
   const m=state.model,q=state.q.toLowerCase();let out='';
   const capMap={};(m.captions.caption_items||[]).forEach(x=>{capMap[x.object_id]=x.text;});
@@ -324,10 +340,10 @@ function renderTlviz(){
         out+=`<div class="tl-row"><span class="tl-label">${esc(t.kind)}${t.index!=null?'#'+esc(t.index):''}</span>`;
         for(const c of t.clips){
           const w=Math.max((c.duration_s||0)*S,0.6), l=(c.start_s||0)*S;
-          const col={video:'#4ea1ff',audio:'#3ecf8e',caption:'#ffb84e',data:'#8fa0c0',audio_mix:'#b07dff'}[c.source_kind==='SubClip'?t.kind:t.kind]||'#8fa0c0';
+          const col=trackColors()[t.kind]||trackColors().data;
           const isCap=t.kind==='caption';
           const lbl=isCap?(capMap[c.object_id]||''):srcName(c.source_ref);
-          out+=`<div class="tl-clip" style="left:${l}%;width:${w}%;background:${col}44;border-color:${col}" title="${esc(isCap?('字幕: '+(capMap[c.object_id]||'—')):(srcName(c.source_ref)+' '+fmtTc(c.start_tc)+' → '+fmtTc(c.end_tc)+' ('+fmtD(c.duration_s)+')'))}">${esc((lbl||'').slice(0,16))}</div>`;
+          out+=`<div class="tl-clip" style="left:${l}%;width:${w}%;background:${hexA(col,0.27)};border-color:${col}" title="${esc(isCap?('字幕: '+(capMap[c.object_id]||'—')):(srcName(c.source_ref)+' '+fmtTc(c.start_tc)+' → '+fmtTc(c.end_tc)+' ('+fmtD(c.duration_s)+')'))}">${esc((lbl||'').slice(0,16))}</div>`;
         }
         for(const tr of t.transitions||[]){
           out+=`<div class="tl-trans" style="left:${(tr.start_s||0)*S}%" title="${esc(tr.display_name)} ${fmtTc(tr.start_tc)}→${fmtTc(tr.end_tc)}">◆</div>`;
@@ -388,7 +404,7 @@ function renderCaptions(){
     if(q&&!String(x.text||x.transcript_ref||'').toLowerCase().includes(q)) return;
     idx++;
     const fs=x.font_size?Math.max(12,Math.min(26,x.font_size*0.4)):14;
-    out+=`<tr class="${i===capIdx?'sel':''}" data-i="${i}" onclick="selectCap(${i})" style="cursor:pointer"><td>${idx}</td><td><span style="font-family:${fontStack(x.font)};font-size:${fs}px" title="字体 ${esc(x.font||'')} 字号 ${esc(x.font_size??'')}">${esc(x.text||'<span class="muted">(空)</span>')}</span></td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td><td>${fmtD(x.end_s!=null&&x.start_s!=null?(x.end_s-x.start_s):null)}</td></tr>`;
+    out+=`<tr class="${i===capIdx?'sel':''}" data-i="${i}" tabindex="0" role="button" aria-label="选中字幕 ${idx}: ${esc(x.text||'空')}" onclick="selectCap(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCap(${i});}" style="cursor:pointer"><td>${idx}</td><td><span style="font-family:${fontStack(x.font)};font-size:${fs}px" title="字体 ${esc(x.font||'')} 字号 ${esc(x.font_size??'')}">${esc(x.text||'<span class="muted">(空)</span>')}</span></td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td><td>${fmtD(x.end_s!=null&&x.start_s!=null?(x.end_s-x.start_s):null)}</td></tr>`;
   });
   out+=`</table></div><p class="hint">共 ${items.length} 条字幕：文本/字体已解码；<b>字号</b>为字体名后首个 20..200 整数浮点的启发式候选(样本实测 30/32/48/128)；<b>颜色</b>未在二进制/组件链中检出显式字段(推测默认白色)。转写源 ${c.transcripts.length} 条。注意：字幕源当前不在序列时间线上（独立存储），不影响预览。</p>`;
   // 标题/图形文本（非字幕 Block）
