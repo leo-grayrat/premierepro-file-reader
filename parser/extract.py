@@ -343,7 +343,7 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
                                 "direction": _first(item_node.find_leaves("Direction")),
                                 "anti_alias_quality": _first(item_node.find_leaves("AntiAliasQuality")),
                             })
-                        # 滤波器组件：MatchName/类型/内部 Component 名
+                        # 滤波器组件：MatchName/类型/内部 Component 名/参数(动画曲线起点)
                         for fc_tag, fc_ref, fc_kind in item_node.find_refs():
                             fcn = graph.resolve_ref(fc_ref, fc_kind)
                             if fcn is None or fcn.tag not in ("VideoFilterComponent", "AudioFilterComponent"):
@@ -351,11 +351,28 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
                             tr["filter_match_name"] = _first(fcn.find_leaves("MatchName"))
                             tr["filter_type"] = (_first(fcn.find_leaves("VideoFilterType"))
                                                   or _first(fcn.find_leaves("AudioFilterType")))
-                            for _t2, _r2, _k2 in fcn.find_refs():
-                                cn = graph.resolve_ref(_r2, _k2)
-                                if cn is not None and cn.tag == "Component":
-                                    tr["filter_display_name"] = _first(cn.find_leaves("DisplayName"))
-                                    break
+                            tr["filter_display_name"] = _first(fcn.find_leaves("DisplayName"))
+                            # Component→Params→Param：子树中的引用(Param ObjectRef→VideoComponentParam 等)
+                            params = []
+                            for _t3, _r3, _k3 in fcn.find_refs():
+                                if _t3 not in ("Param",):
+                                    continue
+                                pn = graph.resolve_ref(_r3, _k3)
+                                if pn is None or pn.tag not in ("VideoComponentParam", "PointComponentParam", "ComponentParam"):
+                                    continue
+                                kf = _first(pn.find_leaves("StartKeyframe"))
+                                kf_parts = kf.split(",") if kf else []
+                                params.append({
+                                    "name": _first(pn.find_leaves("Name")),
+                                    "parameter_id": _first(pn.find_leaves("ParameterID")),
+                                    "control_type": _first(pn.find_leaves("ParameterControlType")),
+                                    "keyframe_time_ticks": kf_parts[0] if kf_parts else None,
+                                    "keyframe_value": kf_parts[1] if len(kf_parts) > 1 else None,
+                                    "lower_bound": _first(pn.find_leaves("LowerBound")),
+                                    "upper_bound": (_first(pn.find_leaves("UpperBound"))
+                                                    or _first(pn.find_leaves("UpperUIBound"))),
+                                })
+                            tr["params"] = params
                             break
                         transitions.append(tr)
                 # 转场→邻接剪辑归属：出点≈转场入点(出剪辑) / 入点≈转场出点(入剪辑)
