@@ -687,11 +687,12 @@ def _decode_caption_payload(b64: str | None) -> dict:
     text_zone = next((i for i, x in enumerate(b) if x >= 0xE0), None)
     if text_zone is None:
         text_zone = next((i for i, x in enumerate(b) if x >= 0xC0), None)
-    runs = re.findall(r"[\u0020-\uFFEF]{2,}", s)
+    # run 范围含 emoji/符号（astral plane）与变体选择符/ZWJ，避免表情被截断
+    run_re = r"[\u0020-\uFFEF\u2600-\u27BF\U0001F000-\U0001FAFF\uFE0F\u200D]{2,}"
     junk = {"@@", "@A", "@B", "...", "D3\""}
     # 每个 run 的字节位置（decoded 字符串下标 -> 字节偏移）
     run_pos: list[tuple[int, str]] = []
-    for m in re.finditer(r"[\u0020-\uFFEF]{2,}", s):
+    for m in re.finditer(run_re, s):
         run_pos.append((len(s[:m.start()].encode("utf-8")), m.group()))
     # ASCII 词表(带位置) —— 字体 = 文本区前最后一个合法词（排除 AnimationType 等样式名/杂质）
     words: list[tuple[int, str]] = []
@@ -722,8 +723,10 @@ def _decode_caption_payload(b64: str | None) -> dict:
         cs = cs0.strip()
         if not cs or cs in junk:
             continue
-        # 布局/宽度表残留的数字串（在文本区之外）不进正文
-        if text_zone is not None and pos < text_zone and re.fullmatch(r"[\d\s.,:;+*#-]+", cs):
+        # 布局/宽度表残留：文本区之外的数字串；或 ≤2字符无文字内容的符号串(<@/@@/@A/@B 等)
+        if text_zone is not None and pos < text_zone and (
+                re.fullmatch(r"[\d\s.,:;+*#-]+", cs)
+                or (len(cs) <= 2 and not re.search(r"[A-Za-z0-9\u4e00-\u9fff\u3040-\u30ff]", cs))):
             continue
         texts.append(cs)
     # 标题动画标记: 孤立 'A' run 丢弃; AnimationType 标题的正文首 run 去除 'A ' 前缀

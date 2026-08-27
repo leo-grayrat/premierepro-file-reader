@@ -54,6 +54,16 @@ tr:hover td{background:#1c2740}
 .chipfile.cur{border-color:var(--acc);color:var(--acc)}
 .toolrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .tag{font-size:11px;padding:1px 6px;border-radius:6px;background:#26314f;color:var(--muted)}
+/* 字幕预览 */
+.cap-panel{position:relative;width:100%;aspect-ratio:16/9;background:#0a0d14;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:8px}
+.cap-text{position:absolute;left:0;right:0;bottom:12%;text-align:center;color:#fff;line-height:1.25;white-space:pre-wrap;padding:0 6%;text-shadow:0 0 2px #000,0 0 2px #000,0 0 3px #000,0 1px 4px #000;pointer-events:none}
+.cap-bar{position:absolute;left:0;right:0;bottom:0;height:5px;background:#1c2740}
+.cap-bar i{display:block;height:100%;background:var(--acc);width:0}
+.cap-mark{position:absolute;bottom:5px;width:2px;height:6px;background:#8fa0c0}
+.cap-mark.on{background:var(--acc);height:10px}
+.cap-panel .cap-time{position:absolute;top:8px;left:10px;font-size:12px;color:var(--muted);font-family:Consolas,monospace}
+.cap-panel .cap-no{position:absolute;top:8px;right:10px;font-size:12px;color:var(--muted)}
+tr.sel td{background:#243356!important}
 </style>
 </head>
 <body>
@@ -183,26 +193,72 @@ function renderMedia(){
 }
 
 /* ---- 字幕 ---- */
+let capIdx=0,capTimer=null;
+function fontStack(f){return `'${String(f||'').replace(/'/g,'')}','Microsoft YaHei','SimSun',sans-serif`;}
 function renderCaptions(){
+  stopCap();
   const c=state.model.captions,q=state.q.toLowerCase();
-  let out=`<table><tr><th>#</th><th>文本</th><th>字体</th><th>字号</th><th>样式浮点</th><th>入点</th><th>出点</th><th>时长</th></tr>`;
+  const items=c.caption_items;
+  if(capIdx>=items.length) capIdx=0;
+  const sel=items[capIdx];
+  // —— 预览面板（按字体/字号/画布比例渲染） ——
+  const pW=($('#capPanel')||{}).offsetWidth||900, scale=pW/1920;
+  const fsz=(sel&&sel.font_size)?(sel.font_size*scale):24*scale;
+  let marks='';
+  items.forEach((x,i)=>{ if(x.start_s!=null) marks+=`<span class="cap-mark ${i===capIdx?'on':''}" style="left:${(items.length>1?((x.start_s||0)/(items[items.length-1].start_s||1))*100:0)}%"></span>`; });
+  const panel=`<div class="seqbox"><h3>🎞 字幕预览 <span class="muted">按.dar编码字体/字号渲染（缺失字体自动回落近似字体）</span></h3>`
+    +`<div class="cap-panel" id="capPanel">`
+    +`<div class="cap-time" id="capTime">${sel?(fmtS(sel.start_s)+' → '+fmtS(sel.end_s)):'—'}</div>`
+    +`<div class="cap-no">第 ${capIdx+1}/${items.length} 条</div>`
+    +`<div class="cap-text" id="capText" style="font-family:${fontStack(sel&&sel.font)};font-size:${fsz}px">${sel?esc(sel.text||'（空字幕）'):'—'}</div>`
+    +`<div class="cap-bar"><i id="capProg"></i></div>${marks}</div>`
+    +`<div class="row" style="margin-top:8px"><button class="ghost" id="capPrev">⏮ 上一条</button><button id="capPlay">▶ 播放</button><button class="ghost" id="capNext">下一条 ⏭</button><span class="muted">点击表格行可选中预览；播放按时间码顺序轮播</span></div></div>`;
+  // —— 表表格（文本按对应字体渲染） ——
+  let out=`<table><tr><th>#</th><th>文本（按字体渲染）</th><th>字体</th><th>字号</th><th>入点</th><th>出点</th><th>时长</th></tr>`;
   let idx=0;
-  c.caption_items.forEach((x)=>{
+  items.forEach((x,i)=>{
     if(q&&!String(x.text||x.transcript_ref||'').toLowerCase().includes(q)) return;
     idx++;
-    const sf=(x.style_floats||[]).map(v=>+v).filter(v=>v>=20).join(', ');
-    out+=`<tr><td>${idx}</td><td>${esc(x.text||'<span class="muted">(未解码)</span>')}</td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}</td><td class="mono muted" title="字体名之后解析出的浮点表(原始信息)">${sf||'—'}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td><td>${fmtD(x.end_s!=null&&x.start_s!=null?(x.end_s-x.start_s):null)}</td></tr>`;
+    const fs=x.font_size?Math.max(12,Math.min(26,x.font_size*0.4)):14;
+    out+=`<tr class="${i===capIdx?'sel':''}" data-i="${i}" onclick="selectCap(${i})" style="cursor:pointer"><td>${idx}</td><td><span style="font-family:${fontStack(x.font)};font-size:${fs}px" title="字体 ${esc(x.font||'')} 字号 ${esc(x.font_size??'')}">${esc(x.text||'<span class="muted">(空)</span>')}</span></td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td><td>${fmtD(x.end_s!=null&&x.start_s!=null?(x.end_s-x.start_s):null)}</td></tr>`;
   });
-  out+=`</table><p class="hint">共 ${c.caption_items.length} 条字幕：文本/字体已解码；<b>字号</b>为字体名后首个 20..200 整数浮点的启发式候选(样本实测 30/32/48/128)；<b>颜色</b>未在二进制/组件链中检出显式字段(推测默认白色)。转写源 ${c.transcripts.length} 条。</p>`;
+  out+=`</table><p class="hint">共 ${items.length} 条字幕：文本/字体已解码；<b>字号</b>为字体名后首个 20..200 整数浮点的启发式候选(样本实测 30/32/48/128)；<b>颜色</b>未在二进制/组件链中检出显式字段(推测默认白色)。转写源 ${c.transcripts.length} 条。注意：字幕源当前不在序列时间线上（独立存储），不影响预览。</p>`;
   // 标题/图形文本（非字幕 Block）
   const g=(c.graphic_texts||[]).filter(x=>!q||String(x.text||'').toLowerCase().includes(q));
   if(g.length){
-    out+=`<div class="seqbox"><h3>🎨 标题/图形文本 (${g.length})</h3><p class="hint">非字幕 Block（动画标题等，ArialMT/AnimationType 特征）</p><table><tr><th>#</th><th>文本</th><th>字体</th><th>字号</th></tr>`;
-    g.slice(0,60).forEach((x,i)=>{out+=`<tr><td>${i+1}</td><td>${esc(x.text||'—')}</td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}</td></tr>`;});
-    if(g.length>60) out+=`<tr><td colspan="4" class="muted">…共 ${g.length} 条，仅显示前 60</td></tr>`;
+    out+=`<div class="seqbox"><h3>🎨 标题/图形文本 (${g.length})</h3><p class="hint">非字幕 Block（动画标题等，ArialMT/AnimationType 特征），已按字体渲染</p><table><tr><th>#</th><th>文本（按字体渲染）</th><th>字体</th><th>字号</th></tr>`;
+    g.slice(0,80).forEach((x,i)=>{const fs=x.font_size?Math.max(12,Math.min(26,x.font_size*0.4)):14;
+      out+=`<tr><td>${i+1}</td><td><span style="font-family:${fontStack(x.font)};font-size:${fs}px">${esc(x.text||'—')}</span></td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}</td></tr>`;});
+    if(g.length>80) out+=`<tr><td colspan="4" class="muted">…共 ${g.length} 条，仅显示前 80</td></tr>`;
     out+=`</table></div>`;
   }
-  $('#content').innerHTML=out;
+  $('#content').innerHTML=panel+out;
+  bindCapCtrls();
+}
+function bindCapCtrls(){
+  $('#capPrev').onclick=()=>{stopCap();selectCap(Math.max(0,capIdx-1));};
+  $('#capNext').onclick=()=>{stopCap();selectCap(Math.min(state.model.captions.caption_items.length-1,capIdx+1));};
+  $('#capPlay').onclick=()=>{
+    if(capTimer){stopCap();return;}
+    const items=state.model.captions.caption_items;
+    capTimer=setInterval(()=>{selectCap((capIdx+1)%items.length);},1500);
+    $('#capPlay').textContent='⏸ 暂停';
+  };
+}
+function stopCap(){if(capTimer){clearInterval(capTimer);capTimer=null;const b=$('#capPlay');if(b)b.textContent='▶ 播放';}}
+function selectCap(i){
+  capIdx=i;
+  const items=state.model.captions.caption_items, x=items[i];
+  const pW=($('#capPanel')||{}).offsetWidth||900, scale=pW/1920;
+  const fsz=(x&&x.font_size)?(x.font_size*scale):24*scale;
+  document.querySelectorAll('#content tr.sel').forEach(r=>r.classList.remove('sel'));
+  const row=document.querySelector(`#content tr[data-i="${i}"]`);
+  if(row) row.classList.add('sel');
+  const capText=$('#capText');
+  if(capText){capText.style.fontFamily=fontStack(x&&x.font);capText.style.fontSize=fsz+'px';capText.textContent=(x&&x.text)||'（空字幕）';}
+  const capTime=$('#capTime');if(capTime)capTime.textContent=(x&&x.start_s!=null)?(fmtS(x.start_s)+' → '+fmtS(x.end_s)):'—';
+  const capNo=document.querySelector('.cap-no');if(capNo)capNo.textContent=`第 ${i+1}/${items.length} 条`;
+  document.querySelectorAll('.cap-mark').forEach((m,j)=>m.classList.toggle('on',j===i));
 }
 
 /* ---- 标记 ---- */
@@ -320,7 +376,11 @@ fetch('/api/samples').then(r=>r.json()).then(j=>{
     bar.appendChild(c);
   }
 }).catch(()=>{});
-window.openPath=openPath;window.uploadFile=uploadFile;
+window.openPath=openPath;window.uploadFile=uploadFile;window.selectCap=selectCap;
+window.addEventListener('resize',()=>{
+  const p=$('#capPanel'), x=state.model&&state.model.captions.caption_items[capIdx];
+  if(p&&x&&$('#capText')){const s=(x.font_size?x.font_size:24)*(p.offsetWidth/1920);$('#capText').style.fontSize=s+'px';}
+});
 </script>
 </body>
 </html>
