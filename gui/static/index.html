@@ -410,7 +410,7 @@ function mergedCapItems(){
 function capPosStyle(sel){
   const p=sel&&sel.position?String(sel.position).split(':').map(Number):null;
   if(p&&p.length===2&&!isNaN(p[0])&&!isNaN(p[1])) return `left:${(p[0]*100).toFixed(2)}%;top:${(p[1]*100).toFixed(2)}%;transform:translate(-50%,-50%);bottom:auto;`;
-  return '';
+  return 'left:0;right:0;bottom:12%;transform:none;';  // 字幕轨/无位置: 强制底部安全区(显式, 防状态残留)
 }
 function renderCaptions(){
   stopCap();
@@ -479,7 +479,16 @@ function selectCap(i){
   const row=document.querySelector(`#content tr[data-i="${i}"]`);
   if(row) row.classList.add('sel');
   const capText=$('#capText');
-  if(capText){capText.style.fontFamily=fontStack(x&&x.font);capText.style.fontSize=fsz+'px';capText.style.color=(x&&x.color)||'#fff';capText.style.cssText=(capText.getAttribute('style')||'').replace(/left:.*?bottom:auto;?/,'')+capPosStyle(x);capText.textContent=(x&&x.text)||'（空字幕）';}
+  if(capText){
+    capText.style.fontFamily=fontStack(x&&x.font);
+    capText.style.fontSize=fsz+'px';
+    capText.style.color=(x&&x.color)||'#fff';
+    ['left','right','top','bottom','transform'].forEach(k=>capText.style[k]='');
+    (capPosStyle(x).match(/(?:left|right|top|bottom|transform):[^;]+/g)||[]).forEach(p=>{
+      const [k,v]=p.split(':'); capText.style[k]=v;
+    });
+    capText.textContent=(x&&x.text)||'（空字幕）';
+  }
   const capTime=$('#capTime');if(capTime)capTime.textContent=(x&&x.start_s!=null)?(fmtS(x.start_s)+' → '+fmtS(x.end_s)):'—';
   const capNo=document.querySelector('.cap-no');if(capNo)capNo.textContent=`第 ${i+1}/${items.length} 条 · ${x?x.kind:''}`;
   document.querySelectorAll('.cap-mark').forEach((m,j)=>m.classList.toggle('on',j===i));
