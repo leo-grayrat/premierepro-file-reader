@@ -1,42 +1,37 @@
-# 字体名映射研究（PR 内部名 → 系统字族名）
+# 字体名映射（PR 内部名 → 系统字族名）
 
-> 2026-08-27 结论：Premiere 在 .prproj 里存储的字体名与 Windows 系统字族名**不一致**，
-> 直接硬匹配 `font-family` 会全部回退到默认字体。本文档记录规律与本机实测映射。
+> 2026-08-27 结论：Premiere 在 .prproj 里存储的字体名 = **AdobeFnt*.lst 的 FontName（PostScript 名）**，
+> 与系统字族名不一致。本模块（parser/fontmap.py）实现**通用解析**：从 PR 官方字体清单 + name table 自动映射，无需硬编码。
 
-## PR 存储名的规律
+## 通用规律（实现于 fontmap.py / 前端 resolveFont）
 
-1. **PostScript 名**：西文字体存 PS 名，`ArialMT` → 族名 `Arial`、`TimesNewRomanPSMT` → `Times New Roman`
-   （规律：去掉 `MT`/`PSMT` 等后缀即族名）。
-2. **Family 名去空格/子族后缀**：中文字体存「family 名去空格」形式，
-   `HuayingMinchoOld` = 族名 `Huaying Mincho Old` 去空格；`HuayingMinchoClassic` → `Huaying Mincho Classic`。
-3. **族名+字重系列缩写**：`HYQiHei-GES` = 汉仪旗黑系列，族名实为 **`HYQiHei`**
-   （文件 `HYQiHei_55S.ttf`/`45S`/`50S`/`75S`/`95S` 等；`55S` 为常规字重，`GES` 疑为 GE-S 系列标记）。
+1. **官方清单**：PR 运行时生成 `%LOCALAPPDATA%\Adobe\TypeSupport\AdobeFnt22.lst`（~788 条，
+   `%BeginFont...%EndFont` 条目），字段 `FontName`（PS 名，= .prproj 里存的）与 `FamilyName`（CSS 可用族名）一一对应。
+2. **归一化匹配**（清单无此字时）：去空格/连字符/下划线/点/括号后相等——`HuayingMinchoOld` == "HuayingMincho Old"。
+3. **前缀族名**：family 名是 PR 名的前缀——`HYQiHei` 是 `HYQiHei-GES` 的族名（GES=字重系列标记）。
+4. **去后缀**：PR 名去 MT/PSMT/PS/Regular/Bold… 后与族名相等——`ArialMT`→`Arial`、`TimesNewRomanPSMT`→`Times New Roman`。
+5. **终极兜底**：读字体文件 name table（nID 1/16）得到真实 family 名。
 
-## 本机实测映射表（canvas measureText 验证通过）
+## 本机实测映射（/api/fonts 输出，654 条 font_map + 5695 族名）
 
-| PR 内部名 | 系统字族名（可用） | 字体文件 |
+| PR 内部名 | 系统字族名 | 来源 |
 |---|---|---|
-| `ArialMT` | `Arial` | arial.ttf |
-| `TimesNewRomanPSMT` | `Times New Roman` | times.ttf |
-| `SimSun` | `SimSun` | simsun.ttc |
-| `SimHei` | `SimHei` | simhei.ttf |
-| `HYQiHei-GES` | `HYQiHei` | HYQiHei_55S.ttf 等（安装于非系统目录） |
-| `HuayingMinchoOld` | `HuayingMincho Old` | HuayingMinchoOld.ttf |
-| `HuayingMinchoClassic` | `HuayingMincho Classic` | HuayingMinchoClassic.ttf |
-| `HuayingMinchoODict` | `HuayingMincho ODict` | HuayingMinchoODict.ttf |
+| `ArialMT` | `Arial` | FontName→FamilyName 精确 |
+| `TimesNewRomanPSMT` | `Times New Roman` | 精确 |
+| `SimSun` | `SimSun` | 精确（MenuName=宋体） |
+| `HYQiHei-GES` | `HYQiHei` | 前缀规则（文件 HYQiHei_55S.ttf 等） |
+| `HuayingMinchoOld` | `HuayingMincho Old` | 去空格规则 |
+| `HuayingMinchoClassic` | `HuayingMincho Classic` | 去空格规则 |
 
 ## 重要坑
 
-- **注册表显示名 ≠ CSS 族名**：注册表显示「汉仪旗黑 55S」「华颖明朝 旧典体」，但 Chromium
-  无法用这些名字解析（`measureText` 宽度等于 sans-serif 回退值）。CSS 必须用字体文件
-  name table 里的 **family 名**（nID 1/16），如 `HYQiHei`、`HuayingMincho Old`。
-- 获取真实 family 名的方法：读注册表显示名对应的字体文件 → 解析 sfnt `name` 表
-  （platform 0/3，nID 1/16，UTF-16BE 解码）。已实现于 `.cowork-temp/probe_font_reg.py`。
-- 字体可能不在 `C:\Windows\Fonts`（注册表值给出完整路径即可定位）。
+- **注册表显示名 ≠ CSS 族名**：显示「汉仪旗黑 55S」但 Chromium 解析不了；CSS 必须用文件 name table 的 family 名。
+- 字体可能不在 `C:\Windows\Fonts`（注册表值给出完整路径；或 AdobeFnt22.lst 的 WinName 定位）。
+- FONT_MAP（前端）仅为**保底**，新逻辑优先走 /api/fonts 通用解析。
 
-## GUI 中的实现
+## 使用
 
-- `gui/static/index.html` 内嵌 `FONT_MAP` 常量（上述映射表）。
-- `fontStack(f)`：`'PR名'` + 映射候选（canvas `fontAvailable()` 过滤已装项）+ `'Microsoft YaHei','SimSun',sans-serif`。
-- 字幕/标题的字体徽标显示「PR名 → 映射名 ✓」或「✗ 未装→回退雅黑」。
-- 扩展映射：沿用以上三条规律手工添加，或用 `/api/fonts`（可选）返回本机 family 名全表辅助匹配。
+```bash
+python parser/fontmap.py            # 输出 output/fontmap.json
+# GUI 自动: GET /api/fonts → {font_map, families, lst_path}
+```

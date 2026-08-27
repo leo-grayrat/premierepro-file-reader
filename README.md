@@ -65,6 +65,7 @@ premierepro-file-reader/
 14. ✅ 字幕预览：16:9 画布按真实字体/字号渲染(白字描边/时间码/时间轴刻度/播放控制/行点击选中) + 表格文本按字体渲染 + emoji(Astral)解码修复
 15. ✅ 剪辑 Motion(位置/缩放, 89/213)提取 + 时间线位置列 + 字幕预览安全区参考线/样式说明/字体安装检测(未装→回退提示)
 16. ✅ 字体名映射研究(docs/fonts.md)：PR内部名→系统族名规律(PS名去MT/PSMT、family去空格、族名+字重缩写) + 本机实测映射(FONT_MAP: HYQiHei-GES→HYQiHei, HuayingMinchoOld→HuayingMincho Old, ArialMT→Arial) + 预览真实字体渲染(明朝/旗黑)
+17. ✅ 字体通用解析(parser/fontmap.py)：AdobeFnt22.lst 官方清单(FontName→FamilyName, 654条) + name table 扫描(5695族名) + 归一化规则(去空格/前缀/去后缀) → /api/fonts 接口，前端 resolveFont 通用匹配，FONT_MAP 仅保底
 
 ## 用法
 

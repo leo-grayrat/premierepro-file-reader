@@ -24,13 +24,26 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "parser"))
 
 import extract  # noqa: E402
+import fontmap  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 EXAMPLES_DIR = ROOT / "examples"
 UPLOADS_DIR = ROOT / "output" / "uploads"
 _model_cache: dict[str, dict] = {}
+_font_cache: dict | None = None
 HOST, PORT = "127.0.0.1", 8790
 MAX_UPLOAD = 300 * 1024 * 1024  # 300MB
+
+
+def font_db() -> dict:
+    """字体映射库（PR AdobeFnt*.lst 官方清单 + name table 扫描），进程内缓存。"""
+    global _font_cache
+    if _font_cache is None:
+        try:
+            _font_cache = fontmap.build_map()
+        except Exception:  # noqa: BLE001
+            _font_cache = {"font_map": {}, "families": [], "lst_path": None}
+    return _font_cache
 
 
 def load_model(path: str) -> dict:
@@ -75,6 +88,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, html, "text/html")
         if self.path == "/api/samples":
             return self._json({"samples": sample_files()})
+        if self.path == "/api/fonts":
+            db = font_db()
+            return self._json({"font_map": db["font_map"], "families": db["families"],
+                               "lst_path": db.get("lst_path")})
         return self._json({"error": "not found"}, 404)
 
     def do_POST(self):  # noqa: N802

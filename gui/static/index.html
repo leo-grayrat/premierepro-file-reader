@@ -112,37 +112,43 @@ function fontAvailable(f){
   c.font='32px sans-serif'; const w2=c.measureText('W中文Aa').width;
   return Math.abs(w1-w2)>1;
 }
-/* PR 内部字体名 -> 系统字族名映射（研究结论 2026-08-27，实测本机 name table 验证）
-   PR 存储的字体名 = 系统 family 名去空格/子族后缀，或 PostScript 名：
-   - ArialMT/TimesNewRomanPSMT: PS 名 → 族名(Arial / Times New Roman)
-   - HYQiHei-GES: 汉仪旗黑系列族名实为 'HYQiHei'（文件 HYQiHei_55S.ttf 等，装于非系统目录）
-   - HuayingMinchoOld/Classic: 实为 'HuayingMincho Old'/'HuayingMincho Classic'（去空格还原）
-   - 中文注册表显示名（如 汉仪旗黑 55S）Chromium 无法解析，勿用 */
+/* PR 内部字体名 -> 系统字族名：通用解析（/api/fonts 官方清单 + name table 归一化）
+   解析顺序: 1) AdobeFnt*.lst FontName→FamilyName 精确  2) 归一化: 去空格相等(HuayingMinchoOld→HuayingMincho Old)
+   3) family 是前缀(HYQiHei-GES→HYQiHei)  4) 去后缀(ArialMT→Arial)  5) 下面 FONT_MAP 为历史经验保底 */
 const FONT_MAP={
   'ArialMT':['Arial'],
   'TimesNewRomanPSMT':['Times New Roman'],
   'SimSun':['SimSun'],
-  'SimHei':['SimHei'],
-  'MicrosoftYaHei':['Microsoft YaHei'],
-  'MSYaHei':['Microsoft YaHei'],
-  'HYQiHei-GES':['HYQiHei','HYQiHei 55S'],
-  'HyQiHei-GES':['HYQiHei'],
+  'HYQiHei-GES':['HYQiHei'],
   'HuayingMinchoOld':['HuayingMincho Old'],
   'HuayingMinchoClassic':['HuayingMincho Classic'],
-  'HuayingMinchoODict':['HuayingMincho ODict'],
-  'PingFangSC-Regular':['Source Han Sans SC','思源黑体'],
 };
+let fontDB=null; // {font_map:{...}, families:[...]}
+function fetchFontDB(){ return fetch('/api/fonts').then(r=>r.json()).then(j=>{fontDB=j;}).catch(()=>{fontDB=null;}); }
+function normF(s){return String(s||'').toLowerCase().replace(/[\s_\-\.\(\)]/g,'');}
+function resolveFont(pr){
+  if(!pr) return null;
+  if(fontDB&&fontDB.font_map&&fontDB.font_map[pr]) return fontDB.font_map[pr];
+  if(fontDB&&fontDB.families){
+    const nn=normF(pr);
+    for(const f of fontDB.families){ if(normF(f)===nn) return f; }
+    for(const f of fontDB.families){ const fn=normF(f); if(nn.startsWith(fn)&&nn.length-fn.length>0&&nn.length-fn.length<=16) return f; }
+    const SUF=['psmt','mt','ps','regular','bold','italic','std'];
+    for(const s of SUF){ if(nn.endsWith(s)){ const base=nn.slice(0,-s.length); for(const f of fontDB.families){ if(normF(f)===base) return f; } } }
+  }
+  return (FONT_MAP[pr]||[]).find(fontAvailable)||null;
+}
 function fontStack(f){
-  const cands=(FONT_MAP[f]||[]).filter(fontAvailable);
-  const avail=cands.length?cands:['Microsoft YaHei','SimSun'];
-  return ['\''+String(f||'').replace(/'/g,'')+'\'',...avail.map(x=>'\''+x+'\''),'sans-serif'].join(',');
+  const r=resolveFont(f);
+  const avail=r&&fontAvailable(r)?r:null;
+  return ['\''+String(f||'').replace(/'/g,'')+'\'',avail?'\''+avail+'\'':'',"'Microsoft YaHei'","'SimSun'",'sans-serif'].filter(Boolean).join(',');
 }
 /* 实际生效字体描述：用于安装状态徽标 */
 function fontEff(f){
   if(!f) return {name:'—',ok:false};
   if(fontAvailable(f)) return {name:f,ok:true};
-  const cands=(FONT_MAP[f]||[]).filter(fontAvailable);
-  if(cands.length) return {name:cands[0],ok:true,mapped:true};
+  const r=resolveFont(f);
+  if(r&&fontAvailable(r)) return {name:r,ok:true,mapped:r!==f};
   return {name:null,ok:false};
 }
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
@@ -414,6 +420,7 @@ window.addEventListener('drop',e=>{
 
 dz.onclick=()=>{dz.classList.remove('on');$('#fileinput').click();};
 
+fetchFontDB().then(()=>{ if(state.model&&state.tab==='captions') render(); }); // 字体库就绪后重新渲染徽标
 fetch('/api/samples').then(r=>r.json()).then(j=>{
   const sel=$('#samples');
   for(const s of (j.samples||[])){const o=document.createElement('option');o.value=s;o.textContent=s;sel.appendChild(o);}
