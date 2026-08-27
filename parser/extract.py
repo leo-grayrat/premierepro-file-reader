@@ -42,6 +42,7 @@ ITEM_TAGS = {
     "CaptionDataClipTrackItem": "caption", "DataClipTrackItem": "data",
 }
 MEDIA_TAGS = {"MasterClip", "SubClip", "AudioClip", "VideoClip"}
+TRANSITION_TAGS = {"VideoTransitionTrackItem": "video", "AudioTransitionTrackItem": "audio"}
 MEDIA_TYPE_NAMES = {
     "228cda18-3625-4d2d-951e-348879e4ed93": "video",
     "80b8e3d5-6dca-4195-aefb-cb5f407ab009": "audio",
@@ -102,6 +103,19 @@ class Node:
                 out.append((n.get("t", ""), a["ObjectRef"], "ref", a))
             if "ObjectURef" in a:
                 out.append((n.get("t", ""), a["ObjectURef"], "uref", a))
+            for c in n.get("c", []):
+                walk(c)
+        walk(self.subtree)
+        return out
+
+    def find_uid_children(self) -> list[tuple[str, str]]:
+        """子树中带 ObjectUID 的（嵌套定义，如 ClipProjectItem → MasterClip）。"""
+        out: list[tuple[str, str]] = []
+
+        def walk(n: dict):
+            a = n.get("a", {})
+            if "ObjectUID" in a:
+                out.append((n.get("t", ""), a["ObjectUID"]))
             for c in n.get("c", []):
                 walk(c)
         walk(self.subtree)
@@ -264,36 +278,57 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
                 if tkind is None:
                     continue
                 clips = []
+                transitions = []
                 for it_tag, it_ref, it_kind, it_attr in track_node.find_refs_detailed():
                     item_node = graph.resolve_ref(it_ref, it_kind)
-                    if item_node is None or item_node.tag not in ITEM_TAGS:
+                    if item_node is None:
                         continue
-                    start = ticks_to_seconds(_first(item_node.find_leaves("Start")))
-                    end = ticks_to_seconds(_first(item_node.find_leaves("End")))
-                    frame_rect = _first(item_node.find_leaves("FrameRect"))
-                    src_ref = None
-                    for s_tag, s_ref, s_kind in item_node.find_refs():
-                        sn = graph.resolve_ref(s_ref, s_kind)
-                        if sn is not None and sn.tag in MEDIA_TAGS:
-                            src_ref = (s_ref, s_kind)
-                            break
-                    src_node = graph.resolve_ref(*src_ref) if src_ref else None
-                    clips.append({
-                        "index": it_attr.get("Index") or item_node.object_id,
-                        "object_id": item_node.object_id,
-                        "start_s": start, "end_s": end,
-                        "duration_s": round(end - start, 6) if start is not None and end is not None else None,
-                        "start_tc": tc(start, _fps(gnode)),
-                        "end_tc": tc(end, _fps(gnode)),
-                        "frame_rect": frame_rect,
-                        "source_ref": src_ref[0] if src_ref else None,
-                        "source_kind": src_node.tag if src_node else None,
-                    })
+                    if item_node.tag in ITEM_TAGS:
+                        start = ticks_to_seconds(_first(item_node.find_leaves("Start")))
+                        end = ticks_to_seconds(_first(item_node.find_leaves("End")))
+                        frame_rect = _first(item_node.find_leaves("FrameRect"))
+                        src_ref = None
+                        for s_tag, s_ref, s_kind in item_node.find_refs():
+                            sn = graph.resolve_ref(s_ref, s_kind)
+                            if sn is not None and sn.tag in MEDIA_TAGS:
+                                src_ref = (s_ref, s_kind)
+                                break
+                        src_node = graph.resolve_ref(*src_ref) if src_ref else None
+                        clips.append({
+                            "index": it_attr.get("Index") or item_node.object_id,
+                            "object_id": item_node.object_id,
+                            "start_s": start, "end_s": end,
+                            "duration_s": round(end - start, 6) if start is not None and end is not None else None,
+                            "start_tc": tc(start, _fps(gnode)),
+                            "end_tc": tc(end, _fps(gnode)),
+                            "frame_rect": frame_rect,
+                            "source_ref": src_ref[0] if src_ref else None,
+                            "source_kind": src_node.tag if src_node else None,
+                            "effects": _extract_effects(graph, item_node),
+                        })
+                    elif item_node.tag in TRANSITION_TAGS:
+                        start = ticks_to_seconds(_first(item_node.find_leaves("Start")))
+                        end = ticks_to_seconds(_first(item_node.find_leaves("End")))
+                        transitions.append({
+                            "index": it_attr.get("Index"),
+                            "object_id": item_node.object_id,
+                            "kind": TRANSITION_TAGS[item_node.tag],
+                            "display_name": _first(item_node.find_leaves("DisplayName")),
+                            "match_name": _first(item_node.find_leaves("MatchName")),
+                            "start_s": start, "end_s": end,
+                            "duration_s": round(end - start, 6) if start is not None and end is not None else None,
+                            "start_tc": tc(start, _fps(gnode)),
+                            "end_tc": tc(end, _fps(gnode)),
+                            "alignment": _first(item_node.find_leaves("Alignment")),
+                            "has_outgoing_clip": _first(item_node.find_leaves("HasOutgoingClip")),
+                            "has_incoming_clip": _first(item_node.find_leaves("HasIncomingClip")),
+                        })
                 tracks.append({
                     "kind": tkind, "index": t_attr.get("Index"),
                     "object_uid": track_node.object_uid or (track_node.object_id),
                     "clip_count": len(clips),
                     "clips": clips,
+                    "transitions": transitions,
                 })
             track_groups.append({
                 "kind": kind, "object_id": gnode.object_id,
@@ -306,6 +341,14 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
 
     media = build_media(graph)
     captions = build_captions(graph)
+    markers = build_markers(graph)
+    labels = build_labels(graph)
+    transitions_flat = []
+    for seq in sequences:
+        for g in seq["track_groups"]:
+            for t in g["tracks"]:
+                for tr in t["transitions"]:
+                    transitions_flat.append({**tr, "sequence": seq["name"], "track_index": t["index"]})
     stats = {
         "source_file": source_file,
         "node_count": len(graph.all),
@@ -317,14 +360,21 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
         "media_subclip_count": len(media["sub_clips"]),
         "caption_count": len(captions["transcripts"]),
         "caption_item_count": len(captions["caption_items"]),
-        "marker_count": graph.tag_counts.get("Markers", 0),
+        "marker_count": len(markers),
+        "transition_count": len(transitions_flat),
+        "effect_count": sum(len(c.get("effects", [])) for s in sequences for g in s["track_groups"]
+                            for t in g["tracks"] for c in t["clips"]),
+        "label_count": len(labels),
     }
     return {
-        "schema_version": "0.1",
+        "schema_version": "0.2",
         "project": {"name": Path(source_file).stem},
         "sequences": sequences,
         "media": media,
         "captions": captions,
+        "markers": markers,
+        "transitions": transitions_flat,
+        "labels": labels,
         "stats": stats,
     }
 
@@ -398,6 +448,86 @@ def _find_transcript_ref(graph: LightGraph, node: Node, max_hops: int = 6) -> st
     return None
 
 
+def _extract_effects(graph: LightGraph, item_node: Node, max_hops: int = 6, limit: int = 20) -> list[dict]:
+    """剪辑项上的效果：沿 ComponentOwner → Components → 组件链 → VideoFilterComponent/AudioFilterComponent。"""
+    seen: set[int] = set()
+    frontier = [item_node]
+    out: list[dict] = []
+    seen_names: set[str] = set()
+    for _ in range(max_hops):
+        nxt: list[Node] = []
+        for n in frontier:
+            if id(n) in seen:
+                continue
+            seen.add(id(n))
+            for tag, ref, kind in n.find_refs():
+                target = graph.resolve_ref(ref, kind)
+                if target is None:
+                    continue
+                if target.tag in ("VideoFilterComponent", "AudioFilterComponent"):
+                    name = _first(target.find_leaves("MatchName")) or _first(target.find_leaves("DisplayName"))
+                    if name and name not in seen_names:
+                        seen_names.add(name)
+                        out.append({
+                            "kind": "video" if target.tag.startswith("Video") else "audio",
+                            "match_name": _first(target.find_leaves("MatchName")),
+                            "display_name": _first(target.find_leaves("DisplayName")),
+                        })
+                        if len(out) >= limit:
+                            return out
+                nxt.append(target)
+        frontier = nxt
+    return out
+
+
+def build_markers(graph: LightGraph) -> list[dict]:
+    """标记：Marker 定义 → DVAMarker JSON（mStartTime.ticks / mType / mMarkerID）。"""
+    out = []
+    for n in graph.all:
+        if n.tag != "Marker" or not n.object_id:
+            continue
+        d = _first(n.find_leaves("DVAMarker"))
+        if not d:
+            continue
+        try:
+            payload = json.loads(d).get("DVAMarker", {})
+        except (json.JSONDecodeError, AttributeError):
+            payload = {}
+        ticks = None
+        try:
+            ticks = payload.get("mStartTime", {}).get("ticks")
+        except AttributeError:
+            ticks = None
+        out.append({
+            "object_id": n.object_id,
+            "id": payload.get("mMarkerID"),
+            "type": payload.get("mType"),
+            "start_s": ticks_to_seconds(str(ticks)) if ticks is not None else None,
+        })
+    out.sort(key=lambda m: (m["start_s"] if m["start_s"] is not None else 0))
+    return out
+
+
+def build_labels(graph: LightGraph) -> list[dict]:
+    """标签色：挂在 VideoClip / AudioClip / TranscriptClip 定义上（asl.clip.label.name / color）。"""
+    out = []
+    for n in graph.all:
+        if n.tag not in ("VideoClip", "AudioClip", "TranscriptClip"):
+            continue
+        label_name = _first(n.find_leaves("asl.clip.label.name"))
+        color = _first(n.find_leaves("asl.clip.label.color"))
+        if label_name is None and color is None:
+            continue
+        out.append({
+            "object_id": n.object_id,
+            "kind": n.tag,
+            "label_name": label_name,
+            "color": color,
+            "color_hex": "#{:06x}".format(int(color)) if color and color.isdigit() else None,
+        })
+    return out
+
+
 def build_captions(graph: LightGraph) -> dict:
     """字幕层：
     - caption_items: 字幕轨道上的剪辑项（CaptionDataClipTrackItem），含入出点时间码；
@@ -453,6 +583,7 @@ def run(path: Path, out_dir: Path, report: bool) -> dict:
             f"=== 状态报告: {path.name} ===",
             f"序列: {s['sequence_count']}  轨道: {s['track_count']}  剪辑项: {s['clip_count']}",
             f"主剪辑: {s['media_masterclip_count']}  子剪辑: {s['media_subclip_count']}  字幕: {s['caption_count']}",
+            f"标记: {s['marker_count']}  转场: {s['transition_count']}  效果: {s['effect_count']}  标签色: {s['label_count']}",
             f"节点数: {s['node_count']}  -> JSON: {out_path}",
         ]
         for seq in model["sequences"]:

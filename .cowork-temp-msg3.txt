@@ -1,0 +1,1 @@
+﻿语义扩展: 转场(DisplayName/MatchName/入出点) + 标记(DVAMarker JSON解析) + 剪辑效果(组件链) + 标签色(asl.clip.label)
