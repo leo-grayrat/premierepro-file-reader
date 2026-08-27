@@ -674,6 +674,9 @@ def _clip_text_layer(graph: LightGraph, item_node: Node) -> dict | None:
                             except (TypeError, ValueError):
                                 pass
                     if obj.get("text") or obj.get("font"):
+                        if obj.get("colors"):
+                            c = obj["colors"][0]
+                            obj["color"] = "#%02x%02x%02x" % tuple(int(round(x * 255)) for x in c[:3])
                         return obj
                 nxt.append(t)
         frontier = nxt
@@ -761,6 +764,27 @@ def build_labels(graph: LightGraph) -> list[dict]:
 
 
 _CAPTION_JUNK_WORDS = {"AnimationType", "D3\"", "Default", "DefaultText", "None", "SyntheticCaption"}
+
+
+def _extract_run_colors(b: bytes) -> list[tuple[float, float, float]]:
+    """run 级颜色：文本区中 0..1 浮点 RGB 三元组（相邻距离 ≤24B 成组；golden 副本验证：
+    手调色时 PR 在 run 前部写入 (R,G,B) 浮点，如 (1.0, 0.5, 0.5)=#FF8080；默认色无此段）。"""
+    import struct
+    floats: list[tuple[int, float]] = []
+    for off in range(0, len(b) - 3):
+        v = struct.unpack_from("<f", b, off)[0]
+        if 0.1 <= v <= 1.0 and abs(v - round(v * 4) / 4) < 1e-4:
+            floats.append((off, v))
+    colors: list[tuple[float, float, float]] = []
+    i = 0
+    while i + 2 < len(floats):
+        o1, v1 = floats[i]; o2, v2 = floats[i + 1]; o3, v3 = floats[i + 2]
+        if o2 - o1 <= 8 and o3 - o2 <= 24:
+            colors.append((round(v1, 3), round(v2, 3), round(v3, 3)))
+            i += 3
+        else:
+            i += 1
+    return colors
 
 
 def _decode_caption_payload(b64: str | None) -> dict:
@@ -917,8 +941,11 @@ def _decode_caption_payload(b64: str | None) -> dict:
                 font_size = round(v, 2)
     if font_size is not None:
         font_size = round(font_size, 2)
+    # run 级颜色（0..1 float RGB 三元组）
+    colors = _extract_run_colors(b)
     return {"text": " ".join(texts) if texts else None, "font": font,
-            "font_size": font_size, "style_floats": style_floats}
+            "font_size": font_size, "style_floats": style_floats,
+            "colors": colors}
 
 
 def _caption_block_data(graph: LightGraph, item: Node) -> dict:
