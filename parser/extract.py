@@ -762,10 +762,16 @@ def _decode_caption_payload(b64: str | None) -> dict:
     except Exception:  # noqa: BLE001
         return {}
     s = b.decode("utf-8", errors="ignore")
-    # 文本区起点：首个 UTF-8 多字节字符（3字节领先=中日韩/全角；退化为2字节领先，如西里尔/扩展拉丁）
-    text_zone = next((i for i, x in enumerate(b) if x >= 0xE0), None)
-    if text_zone is None:
-        text_zone = next((i for i, x in enumerate(b) if x >= 0xC0), None)
+    # 文本区起点：真正的 UTF-8 多字节字符（严格校验后继字节，避免 0xFF/0xFE 等结构偏移误判）
+    text_zone = None
+    for i in range(len(b) - 2):
+        x = b[i]
+        if 0xE0 <= x <= 0xEF and 0x80 <= b[i + 1] < 0xC0 and 0x80 <= b[i + 2] < 0xC0:
+            text_zone = i
+            break
+        if 0xC0 <= x <= 0xDF and 0x80 <= b[i + 1] < 0xC0:
+            text_zone = i
+            break
     # run 范围含 emoji/符号（astral plane）与变体选择符/ZWJ，避免表情被截断
     run_re = r"[\u0020-\uFFEF\u2600-\u27BF\U0001F000-\U0001FAFF\uFE0F\u200D]{2,}"
     junk = {"@@", "@A", "@B", "...", "D3\""}
@@ -808,6 +814,10 @@ def _decode_caption_payload(b64: str | None) -> dict:
                 or (len(cs) <= 2 and not re.search(r"[A-Za-z0-9\u4e00-\u9fff\u3040-\u30ff]", cs))):
             continue
         texts.append(cs)
+    # 结构标记/游标残留收口：只要存在含非 ASCII 字符的 run，纯 ASCII run（",C"、".B"、"048<"、"@(" 等
+    # 字形偏移表/样式标记）一律丢弃；纯英文文本整条保留（fallback）
+    if any(re.search(r"[^\x00-\x7f]", t) for t in texts):
+        texts = [t for t in texts if re.search(r"[^\x00-\x7f]", t)]
     # 标题动画标记: 孤立 'A' run 丢弃; AnimationType 标题的正文首 run 去除 'A ' 前缀
     has_anim = any(w == "AnimationType" for _p, w in words)
     if has_anim:
