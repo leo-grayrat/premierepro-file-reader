@@ -37,6 +37,14 @@ tr:hover td{background:#1c2740}
 .hint{color:var(--muted);font-size:12px;margin:8px 0}
 .err{color:var(--err)}
 #search{max-width:300px}
+.link{color:var(--acc);cursor:pointer;text-decoration:underline}
+.link:hover{color:#8ec9ff}
+/* 时间线可视化 */
+.tl-row{position:relative;height:30px;margin:2px 0;background:#101827;border-radius:6px;overflow:hidden}
+.tl-label{position:absolute;left:4px;top:5px;font-size:10px;color:var(--muted);z-index:2;background:rgba(16,24,39,.8);padding:0 3px;border-radius:3px}
+.tl-clip{position:absolute;top:5px;height:20px;border:1px solid;border-radius:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:10px;line-height:18px;padding:0 4px;box-sizing:border-box;z-index:1}
+.tl-trans{position:absolute;top:7px;color:var(--err);font-size:11px;transform:translateX(-50%);z-index:2}
+.tl-scale{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);padding:0 2px}
 </style>
 </head>
 <body>
@@ -57,7 +65,8 @@ tr:hover td{background:#1c2740}
   <div class="cards" id="cards"></div>
 
   <div class="tabs" id="tabs">
-    <div class="tab on" data-tab="timeline">序列时间线</div>
+    <div class="tab" data-tab="timeline">序列时间线</div>
+    <div class="tab" data-tab="tlviz">时间线图</div>
     <div class="tab" data-tab="media">素材池</div>
     <div class="tab" data-tab="captions">字幕</div>
     <div class="tab" data-tab="markers">标记</div>
@@ -69,16 +78,15 @@ tr:hover td{background:#1c2740}
 </main>
 <script>
 const $=s=>document.querySelector(s), state={model:null,tab:'timeline',q:''};
-const fmtTc=v=>v||'—', fmtD=v=>v==null?'—':v+'s', fmtS=v=>v==null?'—':v.toFixed(2)+'s';
-
-function srcName(ref){
-  if(!state.model||!ref) return '';
-  const m=state.model;
-  const hit=[...m.media.master_clips,...m.media.sub_clips].find(x=>(x.uid||x.object_id)===ref);
-  return hit?hit.name:'';
-}
-
+const fmtTc=v=>v||'—', fmtD=v=>v==null?'—':(+v).toFixed(2)+'s', fmtS=v=>v==null?'—':v.toFixed(2)+'s';
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function srcObj(ref){
+  if(!state.model||!ref) return null;
+  const m=state.model;
+  return [...m.media.master_clips,...m.media.sub_clips].find(x=>(x.uid||x.object_id)===ref)||null;
+}
+function srcName(ref){const o=srcObj(ref);return o?o.name:''}
+function openPath(p){if(!p)return;fetch('/api/open-file',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})}).then(r=>r.json()).then(j=>{if(!j.ok)$('#err').textContent=j.error||'无法打开'}).catch(e=>$('#err').textContent='打开失败:'+e);}
 
 function cards(){
   const s=state.model.stats;
@@ -86,54 +94,90 @@ function cards(){
   $('#cards').innerHTML=defs.map(([k,v])=>`<div class="card"><b>${v}</b><span>${k}</span></div>`).join('');
 }
 
-/* ---- 序列时间线 ---- */
+/* ---- 序列时间线（表格） ---- */
 function renderTimeline(){
   const m=state.model,q=state.q.toLowerCase();let out='';
   for(const seq of m.sequences){
     out+=`<div class="seqbox"><h3>📽 ${esc(seq.name)}</h3>`;
     for(const g of seq.track_groups){
-      out+=`<div class="grp"><b>${g.kind}</b> 组 · ${g.track_count===undefined?'':''}${g.tracks.length}轨 · ${g.frame_rate||''}fps${g.frame_rect?(' · '+esc(g.frame_rect)):''}`;
+      out+=`<div class="grp"><b>${g.kind}</b> 组 · ${g.tracks.length}轨 · ${g.frame_rate||''}fps${g.frame_rect?(' · '+esc(g.frame_rect)):''}`;
       out+=`<table><tr><th>#</th><th>类型</th><th>素材</th><th>入点</th><th>出点</th><th>时长</th><th>效果</th></tr>`;
       for(const t of g.tracks){
         if(!t.clips.length) out+=`<tr><td>${esc(t.index??'')}</td><td class="muted">${esc(t.kind)}</td><td colspan="5" class="muted">(空轨道)</td></tr>`;
         for(const c of t.clips){
-          const src=srcName(c.source_ref);
-          if(q&&![src,c.start_tc,c.end_tc].join(' ').toLowerCase().includes(q)) continue;
-          out+=`<tr><td>${esc(c.index)}</td><td>${esc(t.kind)}</td><td>${esc(src)||'<span class="muted">('+esc(c.source_kind||'')+')</span>'}</td><td class="mono">${fmtTc(c.start_tc)}</td><td class="mono">${fmtTc(c.end_tc)}</td><td>${fmtD(c.duration_s)}</td><td>${(c.effects||[]).length}</td></tr>`;
+          const src=srcObj(c.source_ref), sname=src?src.name:'';
+          if(q&&![sname,c.start_tc,c.end_tc].join(' ').toLowerCase().includes(q)) continue;
+          out+=`<tr><td>${esc(c.index)}</td><td>${esc(t.kind)}</td><td>${sname?`<span class="link" onclick="openPath('${esc(src.media_path||'')}')">${esc(sname)}</span>`:'<span class="muted">('+esc(c.source_kind||'')+')</span>'}</td><td class="mono">${fmtTc(c.start_tc)}</td><td class="mono">${fmtTc(c.end_tc)}</td><td>${fmtD(c.duration_s)}</td><td>${(c.effects||[]).length}</td></tr>`;
         }
         for(const tr of t.transitions||[]){
           if(q&&!(tr.display_name||'').toLowerCase().includes(q)) continue;
           out+=`<tr><td>${esc(tr.index)}</td><td class="chip">转场·${tr.kind}</td><td>${esc(tr.display_name)}<span class="muted mono"> ${esc(tr.match_name||'')}</span></td><td class="mono">${fmtTc(tr.start_tc)}</td><td class="mono">${fmtTc(tr.end_tc)}</td><td>${fmtD(tr.duration_s)}</td><td></td></tr>`;
         }
       }
-      out+=`</table>`;
-      if(q&&g.tracks.every(t=>!t.clips.some(c=>srcName(c.source_ref).toLowerCase().includes(q)))) out=out.replace(/<table>[\s\S]*?<\/table>$/,'');
-      out+=`</div>`;
+      out+=`</table></div>`;
     }
     out+=`</div>`;
   }
   $('#content').innerHTML=out||'<p class="hint">无序列内容</p>';
 }
 
+/* ---- 时间线图（可视化条） ---- */
+function renderTlviz(){
+  const m=state.model,q=state.q.toLowerCase();let out='';
+  for(const seq of m.sequences){
+    let maxEnd=0;
+    for(const g of seq.track_groups) for(const t of g.tracks) for(const c of t.clips) if(c.end_s&&c.end_s>maxEnd) maxEnd=c.end_s;
+    if(!maxEnd) continue;
+    if(q&&!seq.name.toLowerCase().includes(q)) continue;
+    const S=100/maxEnd;
+    out+=`<div class="seqbox"><h3>📼 ${esc(seq.name)} <span class="muted">(总时长 ${maxEnd.toFixed(1)}s)</span></h3>`;
+    for(const g of seq.track_groups){
+      out+=`<div class="grp"><b>${g.kind}</b>`;
+      for(const t of g.tracks){
+        out+=`<div class="tl-row"><span class="tl-label">${esc(t.kind)}${t.index!=null?'#'+esc(t.index):''}</span>`;
+        for(const c of t.clips){
+          const w=Math.max((c.duration_s||0)*S,0.6), l=(c.start_s||0)*S;
+          const col={video:'#4ea1ff',audio:'#3ecf8e',caption:'#ffb84e',data:'#8fa0c0',audio_mix:'#b07dff'}[c.source_kind==='SubClip'?t.kind:t.kind]||'#8fa0c0';
+          const sname=srcName(c.source_ref);
+          out+=`<div class="tl-clip" style="left:${l}%;width:${w}%;background:${col}44;border-color:${col}" title="${esc(sname)} ${fmtTc(c.start_tc)} → ${fmtTc(c.end_tc)} (${fmtD(c.duration_s)})">${esc(sname.slice(0,16))}</div>`;
+        }
+        for(const tr of t.transitions||[]){
+          out+=`<div class="tl-trans" style="left:${(tr.start_s||0)*S}%" title="${esc(tr.display_name)} ${fmtTc(tr.start_tc)}→${fmtTc(tr.end_tc)}">◆</div>`;
+        }
+        out+=`</div>`;
+      }
+      out+=`<div class="tl-scale"><span>0s</span><span>${(maxEnd/2).toFixed(1)}s</span><span>${maxEnd.toFixed(1)}s</span></div></div>`;
+    }
+    out+=`</div>`;
+  }
+  $('#content').innerHTML=out||'<p class="hint">无时间线内容</p>';
+}
+
 /* ---- 素材池 ---- */
 function renderMedia(){
   const m=state.model,q=state.q.toLowerCase();
-  const rows=[...m.media.master_clips.map(x=>({...x,kind:'主剪辑'})),...m.media.sub_clips.map(x=>({...x,kind:'子剪辑'}))]
+  const rows=[...m.media.master_clips.map(x=>({...x,kind2:'主剪辑'})),...m.media.sub_clips.map(x=>({...x,kind2:'子剪辑'}))]
     .filter(x=>!q||(x.name||'').toLowerCase().includes(q)||(x.media_path||'').toLowerCase().includes(q));
-  let out=`<table><tr><th>类型</th><th>名称</th><th>媒体路径</th></tr>`;
-  for(const x of rows) out+=`<tr><td><span class="chip">${x.kind}</span></td><td>${esc(x.name)}</td><td class="mono muted" title="${esc(x.media_path||'')}">${esc(x.media_path||'—')}</td></tr>`;
+  let out=`<table><tr><th>类型</th><th>名称</th><th>属性</th><th>路径</th><th></th></tr>`;
+  rows.forEach((x,i)=>{
+    const res=(x.resolution||'').split(',').filter((v,idx)=>idx>=2).join('x')||null;
+    const props=[res?esc(res):'',x.fps?esc(x.fps)+'fps':'',x.duration_s?x.duration_s.toFixed(1)+'s':'',x.codec&&x.codec!=='4294967295'?('编码#'+esc(x.codec)):''].filter(Boolean).join(' · ');
+    out+=`<tr><td><span class="chip">${esc(x.kind||x.kind2||'素材')}</span></td><td>${esc(x.name)}${x.title&&x.title!==x.name?`<div class="muted">${esc(x.title)}</div>`:''}</td><td class="muted">${props||'—'}</td><td class="mono muted" title="${esc(x.media_path||'')}">${esc(x.media_path||'—')}</td><td>${x.media_path&&x.media_path!=='None'&&!(x.media_path||'').match(/^\d+$/)?`<button class="ghost" style="padding:2px 10px;font-size:12px" onclick="openPath('${esc(x.media_path)}')">打开</button>`:''}</td></tr>`;
+  });
   out+=`</table>`; $('#content').innerHTML=rows.length?out:'<p class="hint">无匹配素材</p>';
 }
 
 /* ---- 字幕 ---- */
 function renderCaptions(){
   const c=state.model.captions,q=state.q.toLowerCase();
-  let out=`<table><tr><th>#</th><th>入点</th><th>出点</th><th>时长</th><th>转写源</th></tr>`;
-  c.caption_items.forEach((x,i)=>{
-    if(q&&!String(x.transcript_ref||'').includes(q)) return;
-    out+=`<tr><td>${i+1}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td><td>${fmtD(x.end_s!=null&&x.start_s!=null?(x.end_s-x.start_s):null)}</td><td class="mono">${esc(x.transcript_ref||'—')}</td></tr>`;
+  let out=`<table><tr><th>#</th><th>文本</th><th>字体</th><th>入点</th><th>出点</th><th>时长</th></tr>`;
+  let idx=0;
+  c.caption_items.forEach((x)=>{
+    if(q&&!String(x.text||x.transcript_ref||'').toLowerCase().includes(q)) return;
+    idx++;
+    out+=`<tr><td>${idx}</td><td>${esc(x.text||'<span class="muted">(未解码)</span>')}</td><td>${esc(x.font||'—')}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td><td>${fmtD(x.end_s!=null&&x.start_s!=null?(x.end_s-x.start_s):null)}</td></tr>`;
   });
-  out+=`</table><p class="hint">⚠️ 字幕正文文本不存储在 .prproj 内（在媒体资产/transcript 文件中），此处仅展示时间码与引用。转写源共 ${c.transcripts.length} 条。</p>`;
+  out+=`</table><p class="hint">共 ${c.caption_items.length} 条字幕（文本与字体已从 .prproj 内嵌数据解码；颜色/字号尚未稳定解码）。转写源 ${c.transcripts.length} 条。</p>`;
   $('#content').innerHTML=out;
 }
 
@@ -164,7 +208,7 @@ function renderLabels(){
   out+=`</table>`; $('#content').innerHTML=rows.length?out:'<p class="hint">无标签色</p>';
 }
 
-const renderers={timeline:renderTimeline,media:renderMedia,captions:renderCaptions,markers:renderMarkers,transitions:renderTransitions,labels:renderLabels};
+const renderers={timeline:renderTimeline,tlviz:renderTlviz,media:renderMedia,captions:renderCaptions,markers:renderMarkers,transitions:renderTransitions,labels:renderLabels};
 
 function render(){ if(state.model){cards();renderers[state.tab]();} }
 
@@ -188,6 +232,7 @@ fetch('/api/samples').then(r=>r.json()).then(j=>{
   const sel=$('#samples');
   for(const s of (j.samples||[])){const o=document.createElement('option');o.value=s;o.textContent=s;sel.appendChild(o);}
 }).catch(()=>{});
+window.openPath=openPath;
 </script>
 </body>
 </html>

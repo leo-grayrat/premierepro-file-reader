@@ -12,6 +12,7 @@ gui/server.py — 本地审阅 GUI（只读）
 from __future__ import annotations
 
 import json
+import os
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -80,6 +81,16 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 model = load_model(file)
                 return self._json({"ok": True, "model": model})
+            except Exception as exc:  # noqa: BLE001
+                return self._json({"error": str(exc)}, 500)
+        if self.path == "/api/open-file":
+            body = self._body()
+            path = body.get("path", "")
+            if not path or not Path(path).exists():
+                return self._json({"error": "文件不存在: " + path}, 404)
+            try:
+                os.startfile(str(Path(path).resolve()))  # 只读：用默认程序打开
+                return self._json({"ok": True})
             except Exception as exc:  # noqa: BLE001
                 return self._json({"error": str(exc)}, 500)
         return self._json({"error": "not found"}, 404)

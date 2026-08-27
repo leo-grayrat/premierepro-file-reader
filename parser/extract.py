@@ -394,13 +394,81 @@ def build_media(graph: LightGraph) -> dict:
     for n in graph.all:
         if n.tag == "MasterClip" and n.object_uid:
             name = _first(n.find_leaves("Name"))
-            path = _media_path(graph, n)
-            masters.append({"uid": n.object_uid, "name": name, "media_path": path})
+            d = _media_details(graph, n)
+            masters.append({"uid": n.object_uid, "name": name, **d})
         elif n.tag == "SubClip" and n.object_id:
             name = _first(n.find_leaves("Name"))
-            path = _media_path(graph, n)
-            subs.append({"object_id": n.object_id, "name": name, "media_path": path})
+            d = _media_details(graph, n)
+            subs.append({"object_id": n.object_id, "name": name, **d})
     return {"master_clips": masters, "sub_clips": subs}
+
+
+def _media_kind(path: str | None, title: str | None) -> str:
+    """媒体类型识别：生成媒体(数字路径)/字幕/图形/按扩展名的视频图像音频。"""
+    if title == "合成字幕":
+        return "生成字幕"
+    if title == "图形":
+        return "生成图形"
+    if not path or path.strip().isdigit():
+        return "生成媒体"
+    ext = Path(path).suffix.lower()
+    if ext in (".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".ts", ".mts"):
+        return "视频"
+    if ext in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".psd"):
+        return "图像"
+    if ext in (".wav", ".mp3", ".aac", ".m4a", ".flac", ".ogg"):
+        return "音频"
+    if ext in (".srt", ".ass", ".vtt", ".xml"):
+        return "字幕文件"
+    return "素材"
+
+
+def _media_details(graph: LightGraph, node: Node) -> dict:
+    """素材详情：BFS 找 Media → 路径/Title + VideoStream → 分辨率/时长/帧率/编码 + 类型识别。"""
+    media = None
+    seen: set[int] = set()
+    frontier = [node]
+    for _ in range(8):
+        nxt: list[Node] = []
+        for n in frontier:
+            if id(n) in seen:
+                continue
+            seen.add(id(n))
+            for tag, ref, kind in n.find_refs():
+                t = graph.resolve_ref(ref, kind)
+                if t is None:
+                    continue
+                if t.tag == "Media":
+                    media = t
+                    break
+                nxt.append(t)
+            if media:
+                break
+        if media:
+            break
+        frontier = nxt
+    if media is None:
+        return {}
+    d: dict = {}
+    d["title"] = _first(media.find_leaves("Title"))
+    path = _first(media.find_leaves("ActualMediaFilePath")) or _first(media.find_leaves("FilePath"))
+    d["media_path"] = path
+    d["kind"] = _media_kind(path, d.get("title"))
+    for tag, ref, kind in media.find_refs():
+        t = graph.resolve_ref(ref, kind)
+        if t is not None and t.tag == "VideoStream":
+            fr = _first(t.find_leaves("FrameRate"))
+            dur = _first(t.find_leaves("Duration"))
+            rect = _first(t.find_leaves("FrameRect"))
+            d["resolution"] = rect
+            d["duration_s"] = ticks_to_seconds(dur) if dur else None
+            try:
+                d["fps"] = round(TICKS_PER_SECOND / int(fr), 3) if fr else None
+            except (ValueError, ZeroDivisionError):
+                d["fps"] = None
+            d["codec"] = _first(t.find_leaves("CodecType"))
+            break
+    return d
 
 
 def _media_path(graph: LightGraph, node: Node) -> str | None:
@@ -528,6 +596,58 @@ def build_labels(graph: LightGraph) -> list[dict]:
     return out
 
 
+def _decode_caption_payload(b64: str | None) -> dict:
+    """解码字幕二进制（FormattedTextData，base64）：提取正文文本与字体名。
+    格式为 PR 内部序列化：含 UTF-8 文本与 ASCII 字体名，颜色/字号未稳定解码。"""
+    if not b64:
+        return {}
+    import base64
+    import re
+    try:
+        b = base64.b64decode(b64)
+    except Exception:  # noqa: BLE001
+        return {}
+    s = b.decode("utf-8", errors="ignore")
+    runs = re.findall(r"[\u0020-\uFFEF]{2,}", s)
+    junk = {"@@", "@A", "@B", "...", "D3\""}
+    candidates = [r for r in runs if r.strip() not in junk and r.strip()]
+    font = None
+    texts = []
+    for c in candidates:
+        cs = c.strip()
+        if re.fullmatch(r"[@~^][\w]?", cs) or re.fullmatch(r"<[^>]+>", cs):
+            continue
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9 .-]{2,}", cs) and re.search(r"[a-zA-Z]", cs):
+            if font is None and ("." not in cs or "-" in cs):
+                font = cs
+                continue
+        if re.fullmatch(r"[.()\\/\s]+", cs):
+            continue
+        texts.append(cs)
+    return {"text": " ".join(texts) if texts else None, "font": font}
+
+
+def _caption_block_data(graph: LightGraph, item: Node) -> dict:
+    """字幕项 → Block(FormattedTextData) → 解码文本/字体。"""
+    seen: set[int] = set()
+    frontier = [item]
+    for _ in range(6):
+        nxt: list[Node] = []
+        for n in frontier:
+            if id(n) in seen:
+                continue
+            seen.add(id(n))
+            for tag, ref, kind in n.find_refs():
+                t = graph.resolve_ref(ref, kind)
+                if t is None:
+                    continue
+                if t.tag == "Block":
+                    return _decode_caption_payload(_first(t.find_leaves("FormattedTextData")))
+                nxt.append(t)
+        frontier = nxt
+    return {}
+
+
 def build_captions(graph: LightGraph) -> dict:
     """字幕层：
     - caption_items: 字幕轨道上的剪辑项（CaptionDataClipTrackItem），含入出点时间码；
@@ -540,8 +660,10 @@ def build_captions(graph: LightGraph) -> dict:
             start = ticks_to_seconds(_first(n.find_leaves("Start")))
             end = ticks_to_seconds(_first(n.find_leaves("End")))
             tr_ref = _find_transcript_ref(graph, n)
+            decoded = _caption_block_data(graph, n)
             items.append({"object_id": n.object_id, "start_s": start, "end_s": end,
-                          "transcript_ref": tr_ref})
+                          "transcript_ref": tr_ref, "text": decoded.get("text"),
+                          "font": decoded.get("font")})
     transcripts = []
     for n in graph.all:
         if n.tag == "TranscriptClip" and n.object_id:
