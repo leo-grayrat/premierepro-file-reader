@@ -63,7 +63,9 @@ tr:hover td{background:#1c2740}
 .cap-mark.on{background:var(--acc);height:10px}
 .cap-panel .cap-time{position:absolute;top:8px;left:10px;font-size:12px;color:var(--muted);font-family:Consolas,monospace}
 .cap-panel .cap-no{position:absolute;top:8px;right:10px;font-size:12px;color:var(--muted)}
+.cap-guide{position:absolute;left:0;right:0;border-top:1px dashed #2a3655;font-size:10px;color:#3d4c70;padding-left:8px;pointer-events:none}
 tr.sel td{background:#243356!important}
+.chip.warn{background:#4a3320;color:var(--warn);border-color:#7a5a2e}
 </style>
 </head>
 <body>
@@ -102,6 +104,14 @@ tr.sel td{background:#243356!important}
 <script>
 const $=s=>document.querySelector(s), state={model:null,tab:'timeline',q:''};
 const fmtTc=v=>v||'—', fmtD=v=>v==null?'—':(+v).toFixed(2)+'s', fmtS=v=>v==null?'—':v.toFixed(2)+'s';
+function posPct(p){ if(!p) return ''; const [x,y]=String(p).split(':').map(Number); if(x==null||y==null) return ''; const vx=Math.round(x*100), vy=Math.round(y*100); return `x${vx}% y${vy}%`; }
+function fontAvailable(f){
+  if(!f) return false;
+  const c=document.createElement('canvas').getContext('2d');
+  c.font='32px "'+f+'"'; const w1=c.measureText('W中文Aa').width;
+  c.font='32px sans-serif'; const w2=c.measureText('W中文Aa').width;
+  return Math.abs(w1-w2)>1;
+}
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function srcObj(ref){
   if(!state.model||!ref) return null;
@@ -124,13 +134,14 @@ function renderTimeline(){
     out+=`<div class="seqbox"><h3>📽 ${esc(seq.name)}</h3>`;
     for(const g of seq.track_groups){
       out+=`<div class="grp"><b>${g.kind}</b> 组 · ${g.tracks.length}轨 · ${g.frame_rate||''}fps${g.frame_rect?(' · '+esc(g.frame_rect)):''}`;
-      out+=`<table><tr><th>#</th><th>类型</th><th>素材</th><th>入点</th><th>出点</th><th>时长</th><th>效果</th></tr>`;
+      out+=`<table><tr><th>#</th><th>类型</th><th>素材</th><th>入点</th><th>出点</th><th>时长</th><th>位置</th><th>效果</th></tr>`;
       for(const t of g.tracks){
-        if(!t.clips.length) out+=`<tr><td>${esc(t.index??'')}</td><td class="muted">${esc(t.kind)}</td><td colspan="5" class="muted">(空轨道)</td></tr>`;
+        if(!t.clips.length) out+=`<tr><td>${esc(t.index??'')}</td><td class="muted">${esc(t.kind)}</td><td colspan="6" class="muted">(空轨道)</td></tr>`;
         for(const c of t.clips){
           const src=srcObj(c.source_ref), sname=src?src.name:'';
           if(q&&![sname,c.start_tc,c.end_tc].join(' ').toLowerCase().includes(q)) continue;
-          out+=`<tr><td>${esc(c.index)}</td><td>${esc(t.kind)}</td><td>${sname?`<span class="link" onclick="openPath('${esc(src.media_path||'')}')">${esc(sname)}</span>`:'<span class="muted">('+esc(c.source_kind||'')+')</span>'}</td><td class="mono">${fmtTc(c.start_tc)}</td><td class="mono">${fmtTc(c.end_tc)}</td><td>${fmtD(c.duration_s)}</td><td>${(c.effects||[]).length}</td></tr>`;
+          const mo=c.motion? (c.motion.position? posPct(c.motion.position):'') + (c.motion.scale!=null?(' 缩放'+ +c.motion.scale+'%'):'') : null;
+          out+=`<tr><td>${esc(c.index)}</td><td>${esc(t.kind)}</td><td>${sname?`<span class="link" onclick="openPath('${esc(src.media_path||'')}')">${esc(sname)}</span>`:'<span class="muted">('+esc(c.source_kind||'')+')</span>'}</td><td class="mono">${fmtTc(c.start_tc)}</td><td class="mono">${fmtTc(c.end_tc)}</td><td>${fmtD(c.duration_s)}</td><td class="muted" style="font-size:12px">${mo||'—'}</td><td>${(c.effects||[]).length}</td></tr>`;
         }
         for(const tr of t.transitions||[]){
           if(q&&!(tr.display_name||'').toLowerCase().includes(q)) continue;
@@ -206,13 +217,20 @@ function renderCaptions(){
   const fsz=(sel&&sel.font_size)?(sel.font_size*scale):24*scale;
   let marks='';
   items.forEach((x,i)=>{ if(x.start_s!=null) marks+=`<span class="cap-mark ${i===capIdx?'on':''}" style="left:${(items.length>1?((x.start_s||0)/(items[items.length-1].start_s||1))*100:0)}%"></span>`; });
-  const panel=`<div class="seqbox"><h3>🎞 字幕预览 <span class="muted">按.dar编码字体/字号渲染（缺失字体自动回落近似字体）</span></h3>`
+  // 字体可用性检测（全字幕/标题字体）
+  const allFonts=[...new Set([...(c.caption_items||[]).map(x=>x.font),...(c.graphic_texts||[]).map(x=>x.font)].filter(Boolean))];
+  const fontStatus=allFonts.map(f=>({f,ok:fontAvailable(f)}));
+  const missing=fontStatus.filter(x=>!x.ok).map(x=>x.f);
+  const fontBadge=fontStatus.map(x=>`<span class="chip ${x.ok?'':'warn'}">${esc(x.f)}${x.ok?'✓':'✗ 未装→回退雅黑'}</span>`).join('');
+  const panel=`<div class="seqbox"><h3>🎞 字幕预览 <span class="muted">按解码字体/字号渲染于 1920×1080 画布（等比例）；位置/颜色按数据（见样式说明）</span></h3>`
     +`<div class="cap-panel" id="capPanel">`
+    +`<div class="cap-guide" style="top:10%">▲ 上安全区</div><div class="cap-guide" style="top:50%">◉ 中心</div><div class="cap-guide" style="top:90%">▼ 下安全区</div>`
     +`<div class="cap-time" id="capTime">${sel?(fmtS(sel.start_s)+' → '+fmtS(sel.end_s)):'—'}</div>`
     +`<div class="cap-no">第 ${capIdx+1}/${items.length} 条</div>`
     +`<div class="cap-text" id="capText" style="font-family:${fontStack(sel&&sel.font)};font-size:${fsz}px">${sel?esc(sel.text||'（空字幕）'):'—'}</div>`
     +`<div class="cap-bar"><i id="capProg"></i></div>${marks}</div>`
-    +`<div class="row" style="margin-top:8px"><button class="ghost" id="capPrev">⏮ 上一条</button><button id="capPlay">▶ 播放</button><button class="ghost" id="capNext">下一条 ⏭</button><span class="muted">点击表格行可选中预览；播放按时间码顺序轮播</span></div></div>`;
+    +`<div class="row" style="margin-top:8px"><button class="ghost" id="capPrev">⏮ 上一条</button><button id="capPlay">▶ 播放</button><button class="ghost" id="capNext">下一条 ⏭</button><span class="muted">点击表格行选中；样式说明：<b>位置</b> 底部中心(默认，数据中无其他位置记录) · <b>颜色</b> 白色(未检出显式颜色字段，推测默认) · <b>描边</b> 黑边模拟</span></div>`
+    +`<p class="hint">字体安装状态：${fontBadge||'—'}${missing.length?`<br>⚠ 以下字体本机未安装，预览/表格中自动回退为近似字体：${missing.map(esc).join('、')}（安装后刷新即按原字体渲染）`:''}</p></div>`;
   // —— 表表格（文本按对应字体渲染） ——
   let out=`<table><tr><th>#</th><th>文本（按字体渲染）</th><th>字体</th><th>字号</th><th>入点</th><th>出点</th><th>时长</th></tr>`;
   let idx=0;

@@ -305,6 +305,7 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
                             "source_ref": src_ref[0] if src_ref else None,
                             "source_kind": src_node.tag if src_node else None,
                             "effects": _extract_effects(graph, item_node),
+                            "motion": _clip_motion(graph, item_node),
                         })
                     elif item_node.tag in TRANSITION_TAGS:
                         start = ticks_to_seconds(_first(item_node.find_leaves("Start")))
@@ -581,6 +582,41 @@ def _find_transcript_ref(graph: LightGraph, node: Node, max_hops: int = 6) -> st
                     nxt.append(target)
         frontier = nxt
     return None
+
+
+def _clip_motion(graph: LightGraph, item_node: Node) -> dict | None:
+    """剪辑的 Motion/变换：沿引用链找 VideoFilterComponent 下的位置/缩放参数(归一化 0..1)。"""
+    seen: set[int] = set()
+    frontier = [item_node]
+    motion = None
+    for _ in range(8):
+        nxt: list[Node] = []
+        for n in frontier:
+            if id(n) in seen:
+                continue
+            seen.add(id(n))
+            for tag, ref, kind in n.find_refs():
+                t = graph.resolve_ref(ref, kind)
+                if t is None:
+                    continue
+                for _t2, _r2, _k2 in t.find_refs():
+                    pn = graph.resolve_ref(_r2, _k2)
+                    if pn is None or pn.tag not in ("PointComponentParam", "VideoComponentParam", "ComponentParam"):
+                        continue
+                    name = _first(pn.find_leaves("Name"))
+                    kf = _first(pn.find_leaves("StartKeyframe"))
+                    if not kf:
+                        continue
+                    val = kf.split(",")[1] if "," in kf else None
+                    if name in ("位置", "Position") and val:
+                        motion = motion or {}
+                        motion["position"] = val
+                    elif name in ("缩放", "Scale") and val:
+                        motion = motion or {}
+                        motion["scale"] = val
+                nxt.append(t)
+        frontier = nxt
+    return motion
 
 
 def _extract_effects(graph: LightGraph, item_node: Node, max_hops: int = 6, limit: int = 20) -> list[dict]:
