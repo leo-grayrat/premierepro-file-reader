@@ -11,9 +11,12 @@ gui/server.py — 本地审阅 GUI（只读）
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
+import re
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -24,8 +27,10 @@ import extract  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 EXAMPLES_DIR = ROOT / "examples"
+UPLOADS_DIR = ROOT / "output" / "uploads"
 _model_cache: dict[str, dict] = {}
 HOST, PORT = "127.0.0.1", 8790
+MAX_UPLOAD = 300 * 1024 * 1024  # 300MB
 
 
 def load_model(path: str) -> dict:
@@ -93,6 +98,35 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             except Exception as exc:  # noqa: BLE001
                 return self._json({"error": str(exc)}, 500)
+        if self.path == "/api/upload":
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_UPLOAD * 2:
+                return self._json({"error": "文件过大(>300MB)"}, 413)
+            body = self._body()
+            name = body.get("name", "")
+            data = body.get("data", "")  # base64(prproj 内容)
+            if not name or not data:
+                return self._json({"error": "缺少 name/data"}, 400)
+            if not name.lower().endswith(".prproj"):
+                return self._json({"error": "仅支持 .prproj 工程文件"}, 400)
+            try:
+                raw = base64.b64decode(data, validate=False)
+            except Exception:  # noqa: BLE001
+                return self._json({"error": "base64 解码失败"}, 400)
+            if len(raw) > MAX_UPLOAD:
+                return self._json({"error": "文件过大(>300MB)"}, 413)
+            if not raw.startswith(b"\x1f\x8b"):
+                return self._json({"error": "不是有效的 .prproj(gzip) 文件"}, 400)
+            UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+            safe = re.sub(r"[^\w\-]", "_", Path(name).stem)[:64] or "upload"
+            dst = UPLOADS_DIR / f"{safe}_{int(time.time() * 1000)}.prproj"
+            dst.write_bytes(raw)
+            try:
+                model = load_model(dst)
+            except Exception as exc:  # noqa: BLE001
+                dst.unlink(missing_ok=True)
+                return self._json({"error": "解析失败: " + str(exc)}, 500)
+            return self._json({"ok": True, "model": model, "file": str(dst), "uploaded": True})
         return self._json({"error": "not found"}, 404)
 
     def log_message(self, fmt, *args):  # 静默访问日志

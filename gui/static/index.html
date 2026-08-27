@@ -45,6 +45,15 @@ tr:hover td{background:#1c2740}
 .tl-clip{position:absolute;top:5px;height:20px;border:1px solid;border-radius:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:10px;line-height:18px;padding:0 4px;box-sizing:border-box;z-index:1}
 .tl-trans{position:absolute;top:7px;color:var(--err);font-size:11px;transform:translateX(-50%);z-index:2}
 .tl-scale{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);padding:0 2px}
+/* 拖拽 & 样本 & 上传 */
+#dropzone{position:fixed;inset:0;background:rgba(13,20,34,.88);display:none;align-items:center;justify-content:center;z-index:99;border:3px dashed var(--acc);font-size:22px;color:var(--acc);cursor:pointer}
+#dropzone.on{display:flex}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chipfile{padding:4px 10px;border-radius:14px;background:var(--panel2);border:1px solid var(--line);font-size:12px;color:var(--muted);cursor:pointer;user-select:none}
+.chipfile:hover{border-color:var(--acc);color:var(--text)}
+.chipfile.cur{border-color:var(--acc);color:var(--acc)}
+.toolrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tag{font-size:11px;padding:1px 6px;border-radius:6px;background:#26314f;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -58,9 +67,13 @@ tr:hover td{background:#1c2740}
     <input type="text" id="path" placeholder="输入 .prproj 绝对路径，如 D:\project\xxx.prproj">
     <select id="samples"><option value="">— 从示例库选择 —</option></select>
     <button id="open">打开工程</button>
+    <button class="ghost" id="pickfile">选择文件…</button>
+    <input type="file" id="fileinput" accept=".prproj" hidden>
     <input type="text" id="search" placeholder="🔍 过滤当前列表…">
   </div>
+  <div class="chips" id="samplesbar" title="双击示例即打开"></div>
   <div id="err" class="err"></div>
+  <div id="dropzone">松开鼠标 · 把 .prproj 拖到这里解析（只读，不写原文件）</div>
 
   <div class="cards" id="cards"></div>
 
@@ -90,7 +103,7 @@ function openPath(p){if(!p)return;fetch('/api/open-file',{method:'POST',headers:
 
 function cards(){
   const s=state.model.stats;
-  const defs=[['序列',s.sequence_count],['轨道',s.track_count],['剪辑项',s.clip_count],['主剪辑',s.media_masterclip_count],['子剪辑',s.media_subclip_count],['字幕',s.caption_count],['标记',s.marker_count],['转场',s.transition_count],['效果',s.effect_count],['标签色',s.label_count]];
+  const defs=[['序列',s.sequence_count],['轨道',s.track_count],['剪辑项',s.clip_count],['主剪辑',s.media_masterclip_count],['子剪辑',s.media_subclip_count],['字幕',s.caption_item_count],['标题文本',s.title_text_count||0],['标记',s.marker_count],['转场',s.transition_count],['效果',s.effect_count],['标签色',s.label_count]];
   $('#cards').innerHTML=defs.map(([k,v])=>`<div class="card"><b>${v}</b><span>${k}</span></div>`).join('');
 }
 
@@ -170,14 +183,23 @@ function renderMedia(){
 /* ---- 字幕 ---- */
 function renderCaptions(){
   const c=state.model.captions,q=state.q.toLowerCase();
-  let out=`<table><tr><th>#</th><th>文本</th><th>字体</th><th>入点</th><th>出点</th><th>时长</th></tr>`;
+  let out=`<table><tr><th>#</th><th>文本</th><th>字体</th><th>字号</th><th>样式浮点</th><th>入点</th><th>出点</th><th>时长</th></tr>`;
   let idx=0;
   c.caption_items.forEach((x)=>{
     if(q&&!String(x.text||x.transcript_ref||'').toLowerCase().includes(q)) return;
     idx++;
-    out+=`<tr><td>${idx}</td><td>${esc(x.text||'<span class="muted">(未解码)</span>')}</td><td>${esc(x.font||'—')}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td><td>${fmtD(x.end_s!=null&&x.start_s!=null?(x.end_s-x.start_s):null)}</td></tr>`;
+    const sf=(x.style_floats||[]).map(v=>+v).filter(v=>v>=20).join(', ');
+    out+=`<tr><td>${idx}</td><td>${esc(x.text||'<span class="muted">(未解码)</span>')}</td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}</td><td class="mono muted" title="字体名之后解析出的浮点表(原始信息)">${sf||'—'}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td><td>${fmtD(x.end_s!=null&&x.start_s!=null?(x.end_s-x.start_s):null)}</td></tr>`;
   });
-  out+=`</table><p class="hint">共 ${c.caption_items.length} 条字幕（文本与字体已从 .prproj 内嵌数据解码；颜色/字号尚未稳定解码）。转写源 ${c.transcripts.length} 条。</p>`;
+  out+=`</table><p class="hint">共 ${c.caption_items.length} 条字幕：文本/字体已解码；<b>字号</b>为字体名后首个 20..200 整数浮点的启发式候选(样本中 30/32/48)；<b>颜色</b>未在二进制/组件链中检出显式字段(推测默认白色)。转写源 ${c.transcripts.length} 条。</p>`;
+  // 标题/图形文本（非字幕 Block）
+  const g=(c.graphic_texts||[]).filter(x=>!q||String(x.text||'').toLowerCase().includes(q));
+  if(g.length){
+    out+=`<div class="seqbox"><h3>🎨 标题/图形文本 (${g.length})</h3><p class="hint">非字幕 Block（动画标题等，ArialMT/AnimationType 特征）</p><table><tr><th>#</th><th>文本</th><th>字体</th><th>字号</th></tr>`;
+    g.slice(0,60).forEach((x,i)=>{out+=`<tr><td>${i+1}</td><td>${esc(x.text||'—')}</td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}</td></tr>`;});
+    if(g.length>60) out+=`<tr><td colspan="4" class="muted">…共 ${g.length} 条，仅显示前 60</td></tr>`;
+    out+=`</table></div>`;
+  }
   $('#content').innerHTML=out;
 }
 
@@ -193,10 +215,26 @@ function renderMarkers(){
 /* ---- 转场 ---- */
 function renderTransitions(){
   const q=state.q.toLowerCase();
-  const rows=state.model.transitions.filter(x=>!q||(x.display_name||'').toLowerCase().includes(q)||(x.match_name||'').toLowerCase().includes(q));
-  let out=`<table><tr><th>序列</th><th>轨</th><th>名称</th><th>匹配名</th><th>入点</th><th>出点</th><th>时长</th></tr>`;
-  for(const x of rows) out+=`<tr><td>${esc(x.sequence)}</td><td>${esc(x.track_index)}</td><td>${esc(x.display_name)}</td><td class="mono muted">${esc(x.match_name||'')}</td><td class="mono">${fmtTc(x.start_tc)}</td><td class="mono">${fmtTc(x.end_tc)}</td><td>${fmtD(x.duration_s)}</td></tr>`;
-  out+=`</table>`; $('#content').innerHTML=rows.length?out:'<p class="hint">无转场</p>';
+  const rows=state.model.transitions.filter(x=>!q||(x.display_name||'').toLowerCase().includes(q)||(x.match_name||'').toLowerCase().includes(q)||(x.filter_match_name||'').toLowerCase().includes(q));
+  let out=`<table><tr><th>序列/轨</th><th>名称</th><th>匹配名</th><th>入点</th><th>出点</th><th>时长</th><th>参数</th><th>邻接剪辑</th></tr>`;
+  for(const x of rows){
+    const params=[];
+    if(x.kind==='video'){
+      if(x.start_percent!=null&&x.end_percent!=null) params.push(`起止% ${x.start_percent}→${x.end_percent}`);
+      if(x.border_width&&x.border_width!=='0') params.push(`边框 ${x.border_width} ${x.border_color}`);
+      if(x.reverse==='true') params.push('反转');
+      if(x.switch_sources==='true') params.push('源切换');
+      if(x.direction&&x.direction!=='0') params.push('方向'+x.direction);
+      if(x.filter_match_name&&x.filter_match_name!==x.match_name) params.push('滤镜 '+x.filter_match_name);
+    }else{
+      if(x.fade_shape_type!=null) params.push(`淡化形状#${x.fade_shape_type} 值${x.fade_shape_value??''}`);
+      if(x.crossfade_symmetry!=null) params.push('对称'+x.crossfade_symmetry);
+    }
+    const near=`${x.outgoing_source_ref?esc(srcName(x.outgoing_source_ref))+` #${esc(x.outgoing_clip_index??'')}`:'—'} → ${x.incoming_source_ref?esc(srcName(x.incoming_source_ref))+` #${esc(x.incoming_clip_index??'')}`:'—'}`;
+    out+=`<tr><td>${esc(x.sequence)}<span class="muted mono"> ·${esc(x.track_index)}</span></td><td>${esc(x.display_name)}</td><td class="mono muted">${esc(x.match_name||'')}</td><td class="mono">${fmtTc(x.start_tc)}</td><td class="mono">${fmtTc(x.end_tc)}</td><td>${fmtD(x.duration_s)}</td><td class="muted" style="font-size:12px">${params.join(' · ')||'—'}</td><td class="muted" style="font-size:12px">${near}</td></tr>`;
+  }
+  out+=`</table><p class="hint">转场已按序列/轨道归属；邻接剪辑按时间码匹配(出剪辑 → 入剪辑)。音频转场含淡化形状(0=等功率/1=等增益/2=线性)、交叉淡化对称性；视频转场含起止百分比、边框、反转、源切换、滤镜组件。</p>`;
+  $('#content').innerHTML=rows.length?out:'<p class="hint">无转场</p>';
 }
 
 /* ---- 标签色 ---- */
@@ -222,17 +260,60 @@ async function openFile(f){
   }catch(e){$('#err').textContent='请求失败: '+e;}finally{$('#open').disabled=false;}
 }
 
+function setModel(j,label){
+  state.model=j.model;$('#fileinfo').textContent='已加载: '+label;render();
+  document.querySelectorAll('.chipfile').forEach(c=>c.classList.toggle('cur',c.dataset.p===(label||'')));
+}
+
+async function uploadFile(file){
+  $('#err').textContent='';$('#open').disabled=true;
+  if(!file.name.toLowerCase().endsWith('.prproj')){$('#err').textContent='仅支持 .prproj';$('#open').disabled=false;return;}
+  $('#fileinfo').textContent='上传解析中: '+file.name+' ('+(file.size/1048576).toFixed(1)+'MB)…';
+  try{
+    const buf=await file.arrayBuffer();
+    const b64=btoa(String.fromCharCode(...new Uint8Array(buf)));
+    const r=await fetch('/api/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:file.name,data:b64})});
+    const j=await r.json();
+    if(!r.ok||!j.ok){$('#err').textContent=j.error||'上传失败';$('#fileinfo').textContent='';return;}
+    setModel(j,'上传: '+file.name+' → '+j.file);
+  }catch(e){$('#err').textContent='上传失败: '+e;$('#fileinfo').textContent='';}finally{$('#open').disabled=false;}
+}
+
 $('#open').onclick=()=>{const v=$('#path').value.trim();if(v)openFile(v);};
 $('#path').addEventListener('keydown',e=>{if(e.key==='Enter')$('#open').click();});
 $('#samples').onchange=e=>{if(e.target.value){$('#path').value=e.target.value;openFile(e.target.value);}};
 $('#search').addEventListener('input',e=>{state.q=e.target.value;render();});
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');state.tab=t.dataset.tab;render();});
 
+// 文件选择 & 拖拽
+$('#pickfile').onclick=()=>$('#fileinput').click();
+$('#fileinput').onchange=e=>{if(e.target.files[0])uploadFile(e.target.files[0]);e.target.value='';};
+const dz=$('#dropzone');
+let dragDepth=0;
+window.addEventListener('dragenter',e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){dragDepth++;dz.classList.add('on');}});
+window.addEventListener('dragleave',()=>{dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)dz.classList.remove('on');});
+window.addEventListener('dragover',e=>e.preventDefault());
+window.addEventListener('drop',e=>{
+  e.preventDefault();dragDepth=0;dz.classList.remove('on');
+  const f=[...(e.dataTransfer.files||[])].find(x=>x.name.toLowerCase().endsWith('.prproj'));
+  if(f)uploadFile(f);else if(e.dataTransfer.files.length)$('#err').textContent='仅支持 .prproj 工程文件';
+});
+
+dz.onclick=()=>{dz.classList.remove('on');$('#fileinput').click();};
+
 fetch('/api/samples').then(r=>r.json()).then(j=>{
   const sel=$('#samples');
   for(const s of (j.samples||[])){const o=document.createElement('option');o.value=s;o.textContent=s;sel.appendChild(o);}
+  const bar=$('#samplesbar');
+  for(const s of (j.samples||[])){
+    const c=document.createElement('span');c.className='chipfile';c.dataset.p=s;c.textContent=s.split(/[\\/]/).pop();
+    c.title='双击打开: '+s;
+    c.onclick=()=>{$('#path').value=s;};
+    c.ondblclick=()=>{openFile(s);};
+    bar.appendChild(c);
+  }
 }).catch(()=>{});
-window.openPath=openPath;
+window.openPath=openPath;window.uploadFile=uploadFile;
 </script>
 </body>
 </html>

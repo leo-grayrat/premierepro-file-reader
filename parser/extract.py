@@ -309,7 +309,8 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
                     elif item_node.tag in TRANSITION_TAGS:
                         start = ticks_to_seconds(_first(item_node.find_leaves("Start")))
                         end = ticks_to_seconds(_first(item_node.find_leaves("End")))
-                        transitions.append({
+                        is_audio = item_node.tag == "AudioTransitionTrackItem"
+                        tr: dict = {
                             "index": it_attr.get("Index"),
                             "object_id": item_node.object_id,
                             "kind": TRANSITION_TAGS[item_node.tag],
@@ -322,7 +323,55 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
                             "alignment": _first(item_node.find_leaves("Alignment")),
                             "has_outgoing_clip": _first(item_node.find_leaves("HasOutgoingClip")),
                             "has_incoming_clip": _first(item_node.find_leaves("HasIncomingClip")),
-                        })
+                        }
+                        if is_audio:
+                            tr.update({
+                                "fade_shape_type": _first(item_node.find_leaves("FadeShapeType")),
+                                "fade_shape_value": _first(item_node.find_leaves("FadeShapeValue")),
+                                "crossfade_symmetry": _first(item_node.find_leaves("CrossfadeSymmetry")),
+                                "channel_type": _first(item_node.find_leaves("ChannelType")),
+                                "audio_channel_layout": _first(item_node.find_leaves("AudioChannelLayout")),
+                            })
+                        else:
+                            tr.update({
+                                "start_percent": _first(item_node.find_leaves("StartPercent")),
+                                "end_percent": _first(item_node.find_leaves("EndPercent")),
+                                "border_width": _first(item_node.find_leaves("BorderWidth")),
+                                "border_color": _first(item_node.find_leaves("BorderColor")),
+                                "switch_sources": _first(item_node.find_leaves("SwitchSources")),
+                                "reverse": _first(item_node.find_leaves("Reverse")),
+                                "direction": _first(item_node.find_leaves("Direction")),
+                                "anti_alias_quality": _first(item_node.find_leaves("AntiAliasQuality")),
+                            })
+                        # 滤波器组件：MatchName/类型/内部 Component 名
+                        for fc_tag, fc_ref, fc_kind in item_node.find_refs():
+                            fcn = graph.resolve_ref(fc_ref, fc_kind)
+                            if fcn is None or fcn.tag not in ("VideoFilterComponent", "AudioFilterComponent"):
+                                continue
+                            tr["filter_match_name"] = _first(fcn.find_leaves("MatchName"))
+                            tr["filter_type"] = (_first(fcn.find_leaves("VideoFilterType"))
+                                                  or _first(fcn.find_leaves("AudioFilterType")))
+                            for _t2, _r2, _k2 in fcn.find_refs():
+                                cn = graph.resolve_ref(_r2, _k2)
+                                if cn is not None and cn.tag == "Component":
+                                    tr["filter_display_name"] = _first(cn.find_leaves("DisplayName"))
+                                    break
+                            break
+                        transitions.append(tr)
+                # 转场→邻接剪辑归属：出点≈转场入点(出剪辑) / 入点≈转场出点(入剪辑)
+                for tr in transitions:
+                    out_cl = in_cl = None
+                    for c in clips:
+                        if c["end_s"] is not None and tr["start_s"] is not None and abs(c["end_s"] - tr["start_s"]) < 0.05:
+                            out_cl = c
+                        if c["start_s"] is not None and tr["end_s"] is not None and abs(c["start_s"] - tr["end_s"]) < 0.05:
+                            in_cl = c
+                    tr["outgoing_clip_index"] = out_cl["index"] if out_cl else None
+                    tr["outgoing_clip_object_id"] = out_cl["object_id"] if out_cl else None
+                    tr["outgoing_source_ref"] = out_cl["source_ref"] if out_cl else None
+                    tr["incoming_clip_index"] = in_cl["index"] if in_cl else None
+                    tr["incoming_clip_object_id"] = in_cl["object_id"] if in_cl else None
+                    tr["incoming_source_ref"] = in_cl["source_ref"] if in_cl else None
                 tracks.append({
                     "kind": tkind, "index": t_attr.get("Index"),
                     "object_uid": track_node.object_uid or (track_node.object_id),
@@ -360,6 +409,7 @@ def build_model(graph: LightGraph, source_file: str) -> dict:
         "media_subclip_count": len(media["sub_clips"]),
         "caption_count": len(captions["transcripts"]),
         "caption_item_count": len(captions["caption_items"]),
+        "title_text_count": len(captions.get("graphic_texts", [])),
         "marker_count": len(markers),
         "transition_count": len(transitions_flat),
         "effect_count": sum(len(c.get("effects", [])) for s in sequences for g in s["track_groups"]
@@ -596,35 +646,92 @@ def build_labels(graph: LightGraph) -> list[dict]:
     return out
 
 
+_CAPTION_JUNK_WORDS = {"AnimationType", "D3\"", "Default", "DefaultText", "None", "SyntheticCaption"}
+
+
 def _decode_caption_payload(b64: str | None) -> dict:
-    """解码字幕二进制（FormattedTextData，base64）：提取正文文本与字体名。
-    格式为 PR 内部序列化：含 UTF-8 文本与 ASCII 字体名，颜色/字号未稳定解码。"""
+    """解码字幕二进制（FormattedTextData，base64）。
+    结构为 PR 内部序列化：magic D3\" + 布局常量 + 字体名(ASCII) + UTF-8 文本 + 样式浮点表。
+    - font: 最后一个形如字体的 ASCII 词（排除 AnimationType 等样式名）；
+    - font_size: 字体名之后首个 20..200 的整数浮点（样本中 30/32/48，候选值）；
+    - style_floats: 字体名之后全部 1..200 浮点（原始信息，供核验）；
+    - 颜色: 未在样本中检出显式 RGBA 字段（字幕项组件链为空），推测为默认白色。"""
     if not b64:
         return {}
     import base64
     import re
+    import struct
     try:
         b = base64.b64decode(b64)
     except Exception:  # noqa: BLE001
         return {}
     s = b.decode("utf-8", errors="ignore")
+    # 文本区起点：首个 UTF-8 多字节字符（3字节领先=中日韩/全角；退化为2字节领先，如西里尔/扩展拉丁）
+    text_zone = next((i for i, x in enumerate(b) if x >= 0xE0), None)
+    if text_zone is None:
+        text_zone = next((i for i, x in enumerate(b) if x >= 0xC0), None)
     runs = re.findall(r"[\u0020-\uFFEF]{2,}", s)
     junk = {"@@", "@A", "@B", "...", "D3\""}
-    candidates = [r for r in runs if r.strip() not in junk and r.strip()]
+    # 每个 run 的字节位置（decoded 字符串下标 -> 字节偏移）
+    run_pos: list[tuple[int, str]] = []
+    for m in re.finditer(r"[\u0020-\uFFEF]{2,}", s):
+        run_pos.append((len(s[:m.start()].encode("utf-8")), m.group()))
+    # ASCII 词表(带位置) —— 字体 = 文本区前最后一个合法词（排除 AnimationType 等样式名/杂质）
+    words: list[tuple[int, str]] = []
+    for m in re.finditer(rb"[\x20-\x7e]{2,}", b):
+        words.append((m.start(), m.group().decode("ascii", errors="ignore").strip()))
+    def font_like(w: str) -> bool:
+        return (bool(w) and w not in _CAPTION_JUNK_WORDS
+                and bool(re.fullmatch(r"[A-Za-z][A-Za-z0-9 .-]{2,}", w))
+                and len(re.findall(r"[a-zA-Z]", w)) >= 3)
     font = None
-    texts = []
-    for c in candidates:
-        cs = c.strip()
-        if re.fullmatch(r"[@~^][\w]?", cs) or re.fullmatch(r"<[^>]+>", cs):
+    if text_zone is not None:
+        for pos, w in words:
+            if pos < text_zone and font_like(w):
+                font = w  # 覆盖式：文本区前的最后一个
+    if font is None:
+        for _pos, w in words:
+            if font_like(w):
+                font = w
+                break
+    texts: list[str] = []
+    for pos, cs0 in run_pos:
+        if re.fullmatch(r"[@~^][\w]?", cs0) or re.fullmatch(r"<[^>]+>", cs0):
             continue
-        if re.fullmatch(r"[A-Za-z][A-Za-z0-9 .-]{2,}", cs) and re.search(r"[a-zA-Z]", cs):
-            if font is None and ("." not in cs or "-" in cs):
-                font = cs
-                continue
-        if re.fullmatch(r"[.()\\/\s]+", cs):
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9 .-]{2,}", cs0) and re.search(r"[a-zA-Z]", cs0):
+            continue  # 词类(字体/样式名)不进正文
+        if re.fullmatch(r"[.()\\/\s]+", cs0):
+            continue
+        cs = cs0.strip()
+        if not cs or cs in junk:
+            continue
+        # 布局/宽度表残留的数字串（在文本区之外）不进正文
+        if text_zone is not None and pos < text_zone and re.fullmatch(r"[\d\s.,:;+*#-]+", cs):
             continue
         texts.append(cs)
-    return {"text": " ".join(texts) if texts else None, "font": font}
+    # 标题动画标记: 孤立 'A' run 丢弃; AnimationType 标题的正文首 run 去除 'A ' 前缀
+    has_anim = any(w == "AnimationType" for _p, w in words)
+    if has_anim:
+        texts = [t for t in texts if t != "A"]
+        if texts and texts[0].startswith("A "):
+            texts[0] = texts[0][2:] or texts[0]
+    # 样式浮点：仅取字体名之后，避免误抓布局常量(2/12/6/3/100 等)
+    font_pos = None
+    for pos, w in words:
+        if w == font and (font_pos is None or pos < font_pos):
+            font_pos = pos
+    style_floats: list[float] = []
+    font_size = None
+    for off in range(0, len(b) - 4):
+        v = struct.unpack_from("<f", b, off)[0]
+        if 1 <= v <= 200 and abs(v - round(v)) < 1e-6:
+            if font_pos is not None and off <= font_pos:
+                continue
+            style_floats.append(round(v, 3))
+            if 20 <= v <= 200 and font_size is None:
+                font_size = round(v, 2)
+    return {"text": " ".join(texts) if texts else None, "font": font,
+            "font_size": font_size, "style_floats": style_floats}
 
 
 def _caption_block_data(graph: LightGraph, item: Node) -> dict:
@@ -663,7 +770,8 @@ def build_captions(graph: LightGraph) -> dict:
             decoded = _caption_block_data(graph, n)
             items.append({"object_id": n.object_id, "start_s": start, "end_s": end,
                           "transcript_ref": tr_ref, "text": decoded.get("text"),
-                          "font": decoded.get("font")})
+                          "font": decoded.get("font"), "font_size": decoded.get("font_size"),
+                          "style_floats": decoded.get("style_floats")})
     transcripts = []
     for n in graph.all:
         if n.tag == "TranscriptClip" and n.object_id:
@@ -673,7 +781,24 @@ def build_captions(graph: LightGraph) -> dict:
                 "out_point": _first(n.find_leaves("OutPoint")),
                 "clip_id": _first(n.find_leaves("ClipID")),
             })
-    return {"caption_items": items, "transcripts": transcripts}
+    # 非字幕 Block（标题/图形文本，如 ArialMT+AnimationType 的动画标题）：同样解码
+    caption_block_ids = set()
+    for n in graph.all:
+        if n.tag != "CaptionDataClipTrackItem":
+            continue
+        for bv_tag, bv_ref, bv_kind in n.find_refs():
+            if bv_tag != "BlockVectorItem":
+                continue
+            binode = graph.resolve_ref(bv_ref, bv_kind)
+            if binode is not None and binode.tag == "Block":
+                caption_block_ids.add(binode.object_id)
+    graphics = []
+    for n in graph.all:
+        if n.tag == "Block" and n.object_id not in caption_block_ids:
+            d = _decode_caption_payload(_first(n.find_leaves("FormattedTextData")))
+            if d.get("text") or d.get("font"):
+                graphics.append({"object_id": n.object_id, **d})
+    return {"caption_items": items, "transcripts": transcripts, "graphic_texts": graphics}
 
 
 # ============================================================

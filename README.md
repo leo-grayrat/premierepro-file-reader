@@ -59,6 +59,8 @@ premierepro-file-reader/
 8. ✅ 写回可行性报告（docs/writeback.md）
 9. ✅ 语义扩展：转场/标记/效果/标签色提取
 10. ✅ 本地审阅 GUI（只读，gui/）
+11. ✅ 素材属性(分辨率/帧率/时长/编码/类型识别) + 字幕文本与字体解码(FormattedTextData)
+12. ✅ 字幕字号启发式解码(30/32/48) + 标题/图形文本识别(ArialMT) + 转场参数与邻接剪辑归属 + GUI 拖拽/双击/文件选择
 
 ## 用法
 
@@ -72,6 +74,7 @@ python mcp_server/server.py
 python mcp_server/test_client.py <样本.prproj>
 
 # 审阅 GUI（浏览器打开 http://127.0.0.1:8790）
+# 示例库双击打开；支持拖拽/选择本地 .prproj 上传解析（临时存入 output/uploads/，只读不写原文件）
 python gui/server.py
 ```
 
