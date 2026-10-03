@@ -93,7 +93,13 @@ def load_model(path: str) -> dict:
 def sample_files() -> list[str]:
     if not EXAMPLES_DIR.exists():
         return []
-    return sorted(str(p.relative_to(ROOT)) for p in EXAMPLES_DIR.rglob("*.prproj"))
+    out = []
+    for p in EXAMPLES_DIR.rglob("*.prproj"):
+        sp = str(p).lower()
+        if "auto-save" in sp or "autosave" in sp:
+            continue  # 排除 PR 自动保存备份
+        out.append(str(p.relative_to(ROOT)))
+    return sorted(out)
 
 
 class Handler(BaseHTTPRequestHandler):

@@ -77,20 +77,18 @@ button.primary:hover{background:oklch(74% 0.15 248);border-color:oklch(74% 0.15 
 button:disabled{opacity:.4;cursor:not-allowed}
 button.small{padding:3px 10px;font-size:var(--text-xs)}
 
-/* — 示例库 chips（侧栏列表） — */
-.chips{display:flex;flex-direction:column;gap:4px;max-height:clamp(180px,24vh,420px);overflow-y:auto}
-.chipfile{padding:6px 10px;border-radius:var(--radius);border:1px solid transparent;font-size:var(--text-xs);color:var(--color-muted);cursor:pointer;user-select:none;display:flex;align-items:center;gap:7px;transition:background var(--dur) var(--ease-out),color var(--dur) var(--ease-out),border-color var(--dur) var(--ease-out)}
-.chipfile::before{content:"";width:3px;height:14px;border-radius:2px;background:var(--color-rule);transition:background var(--dur) var(--ease-out)}
+/* — 示例库 chips（单行横向滚动，省屏幕） — */
+.chips{display:flex;flex-direction:row;gap:6px;overflow-x:auto;padding-bottom:4px}
+.chipfile{flex:0 0 auto;padding:4px 10px;border-radius:14px;border:1px solid transparent;font-size:12px;color:var(--color-muted);cursor:pointer;user-select:none;white-space:nowrap;display:flex;align-items:center;gap:7px;transition:background var(--dur) var(--ease-out),color var(--dur) var(--ease-out),border-color var(--dur) var(--ease-out)}
+.chipfile::before{content:"";width:3px;height:12px;border-radius:2px;background:var(--color-rule);transition:background var(--dur) var(--ease-out)}
 .chipfile:hover{border-color:var(--color-rule);color:var(--color-ink)}
 .chipfile.cur{border-color:var(--color-accent);color:var(--color-ink)}
 .chipfile.cur::before{background:var(--color-accent)}
 
-/* — 统计卡（侧栏 stat 段） — */
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px}
-.card{background:var(--color-paper);border:1px solid var(--color-rule);border-radius:var(--radius);padding:8px 10px;text-align:center}
-.card b{display:block;font:700 var(--text-md)/1.15 var(--font-display);color:var(--color-ink)}
-.card span{font-size:10px;color:var(--color-muted);display:block;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.card:first-child,.card:nth-child(4n+1) b{color:var(--color-accent)}
+/* — 统计（一行紧凑） — */
+.stats-line{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:12px;color:var(--color-muted);line-height:1.7}
+.stats-line b{color:var(--color-ink);font-weight:600}
+.stats-line span{white-space:nowrap}
 
 /* — 页签（Pr 面板 tab 风：下划线激活） — */
 .tabs{display:flex;gap:2px;border-bottom:1px solid var(--color-rule);margin:0 0 var(--space-sm);overflow-x:auto}
@@ -170,8 +168,6 @@ td.mono,td .mono{font-family:var(--font-mono);font-size:var(--text-xs)}
   .workspace{grid-template-columns:1fr}
   aside{grid-column:1;grid-row:1;border-right:none;border-bottom:1px solid var(--color-rule);display:block}
   main{grid-column:1;grid-row:2;padding:var(--space-sm)}
-  .chips{flex-direction:row;flex-wrap:wrap;max-height:none}
-  .chipfile{padding:4px 10px}
   #fileinfo{max-width:100%}
 }
 @media (max-width:640px){
@@ -205,12 +201,11 @@ td.mono,td .mono{font-family:var(--font-mono);font-size:var(--text-xs)}
   </div>
   <div>
     <div class="field-label">示例库 · 双击打开</div>
-    <select id="samples"><option value="">— 从示例库选择 —</option></select>
     <div class="chips" id="samplesbar"></div>
   </div>
   <div>
     <div class="field-label">统计</div>
-    <div class="cards" id="cards"></div>
+    <div class="stats-line" id="cards"></div>
   </div>
   <div>
     <div class="field-label">筛选</div>
@@ -296,8 +291,8 @@ function openPath(p){if(!p)return;fetch('/api/open-file',{method:'POST',headers:
 
 function cards(){
   const s=state.model.stats;
-  const defs=[['序列',s.sequence_count],['轨道',s.track_count],['剪辑项',s.clip_count],['主剪辑',s.media_masterclip_count],['子剪辑',s.media_subclip_count],['字幕',s.caption_item_count],['标题文本',s.title_text_count||0],['标记',s.marker_count],['转场',s.transition_count],['效果',s.effect_count],['标签色',s.label_count],['节点',s.node_count]];
-  $('#cards').innerHTML=defs.map(([k,v])=>`<div class="card"><b>${v}</b><span>${k}</span></div>`).join('');
+  const defs=[['序列',s.sequence_count],['轨道',s.track_count],['剪辑',s.clip_count],['主剪辑',s.media_masterclip_count],['子剪辑',s.media_subclip_count],['字幕',s.caption_item_count],['标题',s.title_text_count||0],['标记',s.marker_count],['转场',s.transition_count],['效果',s.effect_count],['标签色',s.label_count],['节点',s.node_count]];
+  $('#cards').innerHTML=defs.filter(([,v])=>v).map(([k,v])=>`<span><b>${v}</b> ${k}</span>`).join('');
 }
 
 /* ---- 序列时间线（表格） ---- */
@@ -313,7 +308,7 @@ function renderTimeline(){
         for(const c of t.clips){
           const src=srcObj(c.source_ref), sname=src?src.name:'';
           if(q&&![sname,c.start_tc,c.end_tc].join(' ').toLowerCase().includes(q)) continue;
-          const mo=c.motion? (c.motion.position? posPct(c.motion.position):'') + (c.motion.scale!=null?(' 缩放'+ +c.motion.scale+'%'):'') : null;
+          const mo=c.motion? (c.motion.position? posPct(c.motion.position):'') + (c.motion.scale!=null?(' 缩放'+(+c.motion.scale).toFixed(1)+'%'):'') : null;
           const tl2=c.text_layer||null;
           out+=`<tr><td>${esc(c.index)}</td><td>${esc(t.kind)}</td><td>${sname?`<span class="link" onclick="openPath('${esc(src.media_path||'')}')">${esc(sname)}</span>`:'<span class="muted">('+esc(c.source_kind||'')+')</span>'}` + (tl2?`<div class="muted" style="font-size:11px" title="视频轨文本层 · ${esc(tl2.font||'')} ${esc(tl2.font_size??'')}">█ 大字幕: ${esc((tl2.text||'').slice(0,40))}</div>`:'') + `</td><td class="mono">${fmtTc(c.start_tc)}</td><td class="mono">${fmtTc(c.end_tc)}</td><td>${fmtD(c.duration_s)}</td><td class="muted" style="font-size:12px">${mo||'—'}</td><td>${(c.effects||[]).length}</td></tr>`;
         }
@@ -389,7 +384,7 @@ function renderMedia(){
       const kind=(x.kind||'').includes('视频')?'video':(x.kind||'').includes('音频')?'audio':(x.kind||'').includes('图像')?'img':null;
       if(kind) thumbEl=`<img class="thumb" loading="lazy" src="/api/thumb?kind=${kind}&path=${encodeURIComponent(mp)}" alt="$" onerror="this.outerHTML='<span class=\"thumb-ph\">🎵</span>'">`;
     }
-    out+=`<tr><td class="thumb-td">${thumbEl}</td><td><span class="chip">${esc(x.kind||x.kind2||'素材')}</span></td><td>${esc(x.name)}${x.title&&x.title!==x.name?`<div class="muted">${esc(x.title)}</div>`:''}${x.content_note?`<div class="muted" style="font-size:11px">${esc(x.content_note)}</div>`:''}</td><td class="muted">${props||'—'}</td><td class="mono muted" title="${esc(mp)}">${esc(mp||'—')}</td><td>${isReal?`<button class="ghost small" onclick="openPath('${esc(mp)}')">打开</button>`:''}</td></tr>`;
+    out+=`<tr><td class="thumb-td">${thumbEl}</td><td><span class="chip">${esc(x.kind||x.kind2||'素材')}</span></td><td>${esc(x.name)}${x.title&&x.title!==x.name?`<div class="muted">${esc(x.title)}</div>`:''}${x.content_note?`<div class="muted" style="font-size:11px">${esc(x.content_note)}</div>`:''}</td><td class="muted">${props||'—'}</td><td class="mono muted" title="${esc(mp)}">${esc(mp?mp.split(/[\\/]/).pop():'—')}</td><td>${isReal?`<button class="ghost small" onclick="openPath('${esc(mp)}')">打开</button>`:''}</td></tr>`;
   });
   out+=`</table></div>`; $('#content').innerHTML=rows.length?out:'<p class="hint">无匹配素材</p>';
 }
@@ -643,7 +638,6 @@ async function uploadFile(file){
 
 $('#open').onclick=()=>{const v=$('#path').value.trim();if(v)openFile(v);};
 $('#path').addEventListener('keydown',e=>{if(e.key==='Enter')$('#open').click();});
-$('#samples').onchange=e=>{if(e.target.value){$('#path').value=e.target.value;openFile(e.target.value);}};
 $('#search').addEventListener('input',e=>{state.q=e.target.value;render();});
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');state.tab=t.dataset.tab;render();});
 
@@ -671,8 +665,6 @@ function fetchRetry(url, tries=4, delay=800){
 }
 fetchFontDB().then(()=>{ if(state.model&&state.tab==='captions') render(); });
 fetchRetry('/api/samples').then(j=>{
-  const sel=$('#samples');
-  for(const s of (j.samples||[])){const o=document.createElement('option');o.value=s;o.textContent=s;sel.appendChild(o);}
   const bar=$('#samplesbar');
   for(const s of (j.samples||[])){
     const c=document.createElement('span');c.className='chipfile';c.dataset.p=s;c.textContent=s.split(/[\\/]/).pop();
