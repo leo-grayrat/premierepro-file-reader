@@ -5,9 +5,9 @@
 
 **两个交付物**：
 
-1. **MCP 服务**（`mcp_server/`，stdio，9 个工具）：`getProjectState / listSequences / listTracks /
-   findClip / getCaptions / listMarkers / getTransitions / getTextLayers / getMediaAssets`
-2. **网页审阅 GUI**（`gui/`，只读浏览器端）：`http://127.0.0.1:8790` —— 序列时间线 / 时间线图 /
+1. **MCP 服务**（`mcp_server/`，stdio，10 个工具）：`getProjectState / listSequences / listTracks /
+   findClip / getCaptions / listMarkers / getTransitions / getTextLayers / getMediaAssets / getClipParams`
+2. **网页审阅 GUI**（`gui/`，只读浏览器端）：`http://127.0.0.1:8797` —— 序列时间线 / 时间线图 /
    素材池（即时缩略图）/ 字幕预览（字体·字号·颜色·位置·文本框·播放）/ 标记 / 转场 / 标签色，
    Hallmark 设计（Premiere 风格）
 
@@ -38,6 +38,7 @@ premierepro-file-reader/
 - 素材属性：类型识别（视频/图像/音频/生成图形/生成字幕）、分辨率、帧率、时长、编码、路径
 - 字幕（字幕轨 + 视频轨大字幕）：文本、字体、字号（run 级）、颜色、位置、文本框、播放预览
 - 图片/视频/音频即时缩略图（ffmpeg 按需抽取，不预生成、不落盘）
+- 效果参数全量提取（效果链 → 参数名/值/上下界/动画标记；样本规模 3.7k–11k 参数）
 - 字体名通用解析：PR 内部名（FontName）→ 系统族名（AdobeFnt22.lst 官方清单 + name table + 归一化规则）
 - GUI：Hallmark「Premiere 暗室」主题、拖拽/双击打开工程、搜索过滤、时间线图、字幕预览面板
 
@@ -83,7 +84,8 @@ premierepro-file-reader/
   行距/内边距未逆；字幕轨（Block）行宽表未提取。精确框尺寸需再做「金标准」工程拟合。
 - **颜色模型为三点拟合**（如上），非官方公式。
 - **画面像素内的红/蓝字无法从 .prproj 提取**（属于视频画面内容；文本对象颜色已支持）。
-- **MCP getProjectState** 返回完整 model（体积大，可按需裁剪）。
+- **MCP getProjectState** 返回完整 model（体积大，可按需裁剪）；效果参数已可用 getClipParams 单独查询。
+- **参数全覆盖进行中**：通用提取器已覆盖全部效果链参数；待逆：多关键帧动画结构（样本无动画）、文本样式（描边/阴影/对齐/字距）、文本框精确尺寸（行距/内边距）。
 - **音频封面**仅元数据内嵌可提取（无封面→占位）。
 - **写回（L0 反向写回 .prproj）不做**（版本兼容风险，见 docs/writeback.md）。
 
@@ -97,7 +99,7 @@ python parser/extract.py examples/国防/nd.prproj --report
 python mcp_server/server.py
 python mcp_server/test_client.py <样本.prproj>
 
-# 网页审阅 GUI → http://127.0.0.1:8790
+# 网页审阅 GUI → http://127.0.0.1:8797
 # 示例库双击打开；支持拖拽/选择 .prproj 上传解析（存 output/uploads/，只读不写原文件）
 python gui/server.py
 ```
