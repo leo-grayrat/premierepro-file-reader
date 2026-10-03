@@ -476,11 +476,7 @@ def build_media(graph: LightGraph) -> dict:
 
 
 def _content_note(kind: str | None) -> str | None:
-    """生成类素材的说明：字幕/图形在 .prproj 内的文本存储情况（已全面探测，如实标注）。"""
-    if kind == "生成字幕":
-        return "字幕源素材：正文文本解码于「字幕」页签（Block/FormattedTextData），此素材本身不含文本"
-    if kind == "生成图形":
-        return "生成图形：文本不在素材内，存于时间线剪辑的文本层（AE.ADBE Text，见序列时间线「大字幕」列）"
+    """（已清空：生成类素材的说明文字不再展示）"""
     return None
 
 

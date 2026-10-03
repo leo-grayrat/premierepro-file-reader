@@ -441,7 +441,7 @@ function renderCaptions(){
   const fontStatus=allFonts.map(f=>({f,eff:fontEff(f)}));
   const missing=fontStatus.filter(x=>!x.eff.ok).map(x=>x.f);
   const fontBadge=fontStatus.map(x=>`<span class="chip ${x.eff.ok?'':'warn'}">${esc(x.f)} → ${x.eff.ok?esc(x.eff.name)+(x.eff.mapped?' (映射)':'')+' ✓':'✗ 未装→回退雅黑'}</span>`).join('');
-  const panel=`<div class="seqbox"><h3>🎞 字幕预览 <span class="muted">字幕轨 + 视频轨大字幕，按解码字体/字号渲染（大字幕含 Motion 实际位置）；位置/颜色按数据（见样式说明）</span></h3>`
+  const panel=`<div class="seqbox"><h3>🎞 字幕预览 <span class="muted">字幕轨 + 视频轨大字幕</span></h3>`
     +`<div class="cap-panel" id="capPanel">`
     +`<div class="cap-guide" style="top:10%">▲ 上安全区</div><div class="cap-guide" style="top:50%">◉ 中心</div><div class="cap-guide" style="top:90%">▼ 下安全区</div>`
     +`<div class="cap-time" id="capTime">${sel?(fmtS(sel.start_s)+' → '+fmtS(sel.end_s)):'—'}</div>`
@@ -449,8 +449,8 @@ function renderCaptions(){
     +`<div class="cap-text" id="capText" style="font-family:${fontStack(sel&&sel.font)};font-size:${fsz}px;color:${sel&&sel.color?esc(sel.color):'#fff'};${capPosStyle(sel)}">${sel?esc(sel.text||'（空字幕）'):'—'}</div>`
     +`${sel&&sel.box_width?`<div class="cap-box" id="capBox" style="${capPosStyle(sel)}width:${(Math.min(sel.box_width,1900)/1920*100).toFixed(2)}%;height:${Math.max(18,((sel.run_sizes&&sel.run_sizes.length?sel.run_sizes.length:1)*(sel.font_size||100)*0.5).toFixed(0))}px" title="文本框 约${sel.box_width}px 宽 × ${(sel.run_sizes&&sel.run_sizes.length?sel.run_sizes.length:1)}行"></div>`:''}`
     +`<div class="cap-bar"><i id="capProg"></i></div>${marks}</div>`
-    +`<div class="row" style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center"><button class="ghost" id="capPrev">⏮ 上一条</button><button id="capPlay">▶ 播放</button><button class="ghost" id="capNext">下一条 ⏭</button><span class="muted" style="font-size:12px">点击表格行选中；字幕轨=底部居中(默认)；<b>大字幕按 Motion 实际位置渲染</b>；颜色 白色(未检出，推测默认) · 描边 黑边模拟</span></div>`
-    +`<p class="hint">字体映射与安装状态：${fontBadge||'—'}${missing.length?`<br>⚠ 以下字体本机未安装（映射表也无匹配），自动回退：${missing.map(esc).join('、')}`:''} · PR 内部名→系统族名经 /api/fonts 官方清单+归一化规则自动匹配</p></div>`;
+    +`<div class="row" style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center"><button class="ghost" id="capPrev">⏮ 上一条</button><button id="capPlay">▶ 播放</button><button class="ghost" id="capNext">下一条 ⏭</button><span class="muted" style="font-size:12px">点击表格行选中</span></div>`
+    +`${missing.length?`<p class="hint">⚠ 未安装字体（自动回退）：${missing.map(esc).join('、')}</p>`:''}</div>`;
   // —— 合并表格（字幕轨 + 大字幕） ——
   let out=`<div class="tbl-wrap"><table><tr><th>#</th><th>源</th><th>文本（按字体/颜色渲染）</th><th>字体</th><th>字号</th><th>颜色</th><th>位置</th><th>样式</th><th>入点</th><th>出点</th></tr>`;
   let idx=0;
@@ -461,11 +461,11 @@ function renderCaptions(){
     const st=[x.text_align==='center'?'居中':x.text_align==='right'?'右对齐':'', x.shadow_enabled?'阴影':'', x.stroke_enabled?'描边':'', x.spacing_candidate!=null&&x.spacing_candidate>8?('字距'+x.spacing_candidate):'', x.line_spacing!=null&&x.line_spacing>12?('行距'+x.line_spacing):''].filter(Boolean).join(' · ');
     out+=`<tr class="${i===capIdx?'sel':''}" data-i="${i}" tabindex="0" role="button" aria-label="选中${x.kind} ${idx}: ${esc(x.text||'空')}" onclick="selectCap(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCap(${i});}" style="cursor:pointer"><td>${idx}</td><td><span class="chip">${esc(x.kind)}</span></td><td><span style="font-family:${fontStack(x.font)};font-size:${fs}px;color:${x.color?esc(x.color):'#fff'}" title="字体 ${esc(x.font||'')} 字号 ${esc(x.font_size??'')} 颜色 ${esc(x.color||'白(默认)')}">${esc(x.text||'<span class="muted">(空)</span>')}</span>${x.seq?`<div class="muted" style="font-size:11px">${esc(x.seq)}</div>`:''}</td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}${x.run_sizes&&x.run_sizes.length>1?`<div class="muted mono" style="font-size:11px">${x.run_sizes.join('·')}</div>`:''}</td><td>${x.color?`<span class="swatch" style="background:${x.color}"></span><span class="mono">${x.color}</span>`:'<span class="muted">白(默认)</span>'}</td><td class="muted mono" style="font-size:12px">${x.position?posPct(x.position):'—'}</td><td class="muted" style="font-size:12px">${st||'—'}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td></tr>`;
   });
-  out+=`</table></div><p class="hint">共 ${items.length} 条（字幕轨 ${(c.caption_items||[]).length} + 视频轨大字幕 ${items.length-(c.caption_items||[]).length}）：文本/字体已解码；<b>字号</b>为字体名后首个 20..200 整数浮点的启发式候选(样本实测 30/32/48/128)；<b>颜色</b>未检出(推测默认白色)；大字幕按 Motion 实际位置渲染。注意：字幕源当前不在序列时间线上（独立存储），不影响预览。</p>`;
+  out+=`</table></div><p class="hint">共 ${items.length} 条</p>`;
   // 标题/图形文本（非字幕 Block）
   const g=(c.graphic_texts||[]).filter(x=>!q||String(x.text||'').toLowerCase().includes(q));
   if(g.length){
-    out+=`<div class="seqbox"><h3>🎨 标题/图形文本 (${g.length})</h3><p class="hint">非字幕 Block（动画标题等，ArialMT/AnimationType 特征），已按字体渲染</p><div class="tbl-wrap"><table><tr><th>#</th><th>文本（按字体渲染）</th><th>字体</th><th>字号</th></tr>`;
+    out+=`<div class="seqbox"><h3>🎨 标题/图形文本 (${g.length})</h3><div class="tbl-wrap"><table><tr><th>#</th><th>文本（按字体渲染）</th><th>字体</th><th>字号</th></tr>`;
     g.slice(0,80).forEach((x,i)=>{const fs=x.font_size?Math.max(12,Math.min(26,x.font_size*0.4)):14;
       out+=`<tr><td>${i+1}</td><td><span style="font-family:${fontStack(x.font)};font-size:${fs}px">${esc(x.text||'—')}</span></td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}</td></tr>`;});
     if(g.length>80) out+=`<tr><td colspan="4" class="muted">…共 ${g.length} 条，仅显示前 80</td></tr>`;
@@ -553,7 +553,7 @@ function renderTransitions(){
     const near=`${x.outgoing_source_ref?esc(srcName(x.outgoing_source_ref))+` #${esc(x.outgoing_clip_index??'')}`:'—'} → ${x.incoming_source_ref?esc(srcName(x.incoming_source_ref))+` #${esc(x.incoming_clip_index??'')}`:'—'}`;
     out+=`<tr><td>${esc(x.sequence)}<span class="muted mono"> ·${esc(x.track_index)}</span></td><td>${esc(x.display_name)}</td><td class="mono muted">${esc(x.match_name||'')}</td><td class="mono">${fmtTc(x.start_tc)}</td><td class="mono">${fmtTc(x.end_tc)}</td><td>${fmtD(x.duration_s)}</td><td class="muted" style="font-size:12px">${params.join(' · ')||'—'}</td><td class="muted" style="font-size:12px">${near}</td></tr>`;
   }
-  out+=`</table></div><p class="hint">转场已按序列/轨道归属；邻接剪辑按时间码匹配(出剪辑 → 入剪辑)。音频转场含淡化形状(0=等功率/1=等增益/2=线性)、交叉淡化对称性；视频转场含起止百分比、边框、反转、源切换、滤镜组件。</p>`;
+  out+=`</table></div>`;
   $('#content').innerHTML=rows.length?out:'<p class="hint">无转场</p>';
 }
 
@@ -591,12 +591,12 @@ function renderParams(){
   }
   let out='';
   if(!q){
-    out=`<p class="hint">共 ${totalEff} 个效果实例 / <b>${totalP}</b> 个参数（通用提取器全量）。输入搜索可过滤参数（效果名 / 参数名 / 值）。</p>`;
+    out=`<p class="hint">共 ${totalEff} 个效果 / ${totalP} 个参数</p>`;
     out+=`<div class="tbl-wrap"><table><tr><th>效果</th><th>实例数</th><th>参数总数</th></tr>`;
     [...effStat.entries()].sort((a,b)=>b[1].n-a[1].n).forEach(([k,st])=>{out+=`<tr><td>${esc(k)}</td><td>${st.n}</td><td>${st.p}</td></tr>`});
     out+='</table></div>';
   }else{
-    out=`<p class="hint">匹配 ${rows.length} 行（上限 600，缩小搜索词可精定位）</p>`;
+    out=`<p class="hint">匹配 ${rows.length} 行（上限 600）</p>`;
     out+=`<div class="tbl-wrap"><table><tr><th>序列</th><th>剪辑</th><th>效果</th><th>参数</th><th>值</th><th>类型</th><th>动画</th></tr>`;
     rows.forEach(r=>{out+=`<tr><td>${esc(r.seq)}</td><td>${esc(r.ci)}</td><td>${esc(r.eff)}</td><td>${esc(r.pn.name??'—')}</td><td class="mono">${esc(JSON.stringify(r.pn.value??null))}</td><td class="muted">${esc(r.pn.control_type??'')}</td><td>${r.pn.is_time_varying?'✓':''}</td></tr>`});
     out+='</table></div>';
