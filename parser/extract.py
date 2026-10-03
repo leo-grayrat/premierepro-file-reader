@@ -1136,8 +1136,10 @@ def _decode_caption_payload(b64: str | None) -> dict:
         # 符号开头且无中日文的 run 为结构标记(@DHLP/@A/,C/.B/$() 丢弃)；真文本(8< Look/绿色词)保留
         if not re.search(r"[\u4e00-\u9fff\u3040-\u30ff]", cs) and re.match(r"[@\\<$#,.|]", cs):
             continue
-        # 通用过滤：少于 3 个字母/数字/中日文字符的 run 为结构标记丢；真文本(green/red/8<…)保留
-        if len(re.findall(r"[A-Za-z0-9\u4e00-\u9fff\u3040-\u30ff]", cs)) < 3:
+        # 通用过滤：中文/日文 ≥2 字或字母数字 ≥3（2 字中文文本合法；结构标记如 ,C/.B/@( 被滤）
+        n_cjk = len(re.findall(r"[\u4e00-\u9fff\u3040-\u30ff]", cs))
+        n_chars = len(re.findall(r"[A-Za-z0-9\u4e00-\u9fff\u3040-\u30ff]", cs))
+        if n_cjk < 2 and n_chars < 3:
             continue
         texts.append(cs)
     # 标题动画标记: 孤立 'A' run 丢弃; AnimationType 标题的正文首 run 去除 'A ' 前缀
