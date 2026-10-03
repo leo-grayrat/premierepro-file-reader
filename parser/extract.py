@@ -981,6 +981,62 @@ def _extract_line_spacing(b: bytes) -> float | None:
     return None
 
 
+def _extract_text_style(b: bytes) -> dict:
+    """文本样式（金标准第三批）：
+    - 对齐：5e 布局模式 → 连续 float 序列 → 之后的第 2 个 u32 ∈{1,2,3} 则为对齐值
+      （金标准：居中=2 写入；默认左=字段缺省；右/两端对齐未采样）；
+    - 字距/描边：样式段（36-02 锚后）浮点序列——仅作候选输出（样本交叉污染，待单参数样本确认）。"""
+    import struct
+    out: dict = {}
+    for mm in re.finditer(rb"\x5e\x00\x00\x00", b):
+        s = mm.start()
+        if s + 60 > len(b):
+            continue
+        if b[s + 4:s + 8] not in (b"\x00\x00\x00\x01", b"\x00\x00\x01\x00"):
+            continue
+        # 跳过 m+8..m+24（结构头），从 m+24 扫描连续 float（块级样式值：行距/阴影等）
+        e = s + 24
+        vals: list[float] = []
+        while e + 4 <= len(b):
+            v = struct.unpack_from("<f", b, e)[0]
+            if 1 <= v <= 1000 and abs(v - round(v)) < 1e-6:
+                vals.append(round(v, 2))
+                e += 4
+            else:
+                break
+        if vals:
+            out["layout_style_values"] = vals
+        align = "left"
+        if e + 8 <= len(b):
+            z = struct.unpack_from("<I", b, e + 4)[0]
+            if z in (1, 2, 3):
+                align = {1: "right", 2: "center", 3: "justify"}.get(z, align)
+        out["text_align"] = align
+        break
+    anchors = [m.start() for m in re.finditer(rb"\x36\x00\x00\x00\x02\x00\x00\x00", b)]
+    if anchors:
+        seq: list[float] = []
+        for a in anchors:
+            seg = b[a + 8:a + 64]
+            for off in range(0, len(seg) - 4):
+                v = struct.unpack_from("<f", seg, off)[0]
+                if 2 <= v <= 1000 and abs(v - round(v)) < 1e-6 and v not in seq:
+                    seq.append(round(v, 2))
+        if seq:
+            out["style_values"] = seq
+            for v in seq:
+                if v > 8:
+                    out["spacing_candidate"] = v
+                    break
+            for v in seq:
+                if v <= 8:
+                    out["stroke_width_candidate"] = v
+                    break
+            seg0 = b[anchors[0] + 8:anchors[0] + 64]
+            out["stroke_enabled"] = bool(re.search(rb"\x00\x00\x00\x01", seg0[:28]))
+    return out
+
+
 def _decode_caption_payload(b64: str | None) -> dict:
     """解码字幕二进制（FormattedTextData，base64）。
     结构为 PR 内部序列化：magic D3\" + 布局常量 + 字体名(ASCII) + UTF-8 文本 + 样式浮点表。
@@ -1135,11 +1191,12 @@ def _decode_caption_payload(b64: str | None) -> dict:
     # run 级颜色（0..1 float RGB 三元组）
     colors = _extract_run_colors(b)
     widths = _row_widths(b)
+    style = _extract_text_style(b)
     return {"text": " ".join(texts) if texts else None, "font": font,
             "font_size": font_size, "style_floats": style_floats,
             "colors": colors, "hue_byte": _extract_hue_byte(b), "run_sizes": run_sizes,
             "row_widths": widths, "box_width": max(widths) if widths else None,
-            "line_spacing": _extract_line_spacing(b)}
+            "line_spacing": _extract_line_spacing(b), **style}
 
 
 def _caption_block_data(graph: LightGraph, item: Node) -> dict:
@@ -1184,7 +1241,11 @@ def build_captions(graph: LightGraph) -> dict:
                           "colors": decoded.get("colors"),
                           "hue_byte": decoded.get("hue_byte"),
                           "box_width": decoded.get("box_width"),
-                          "row_widths": decoded.get("row_widths")})
+                          "row_widths": decoded.get("row_widths"),
+                          "line_spacing": decoded.get("line_spacing"),
+                          "text_align": decoded.get("text_align"),
+                          "layout_style_values": decoded.get("layout_style_values"),
+                          "style_values": decoded.get("style_values")})
     transcripts = []
     for n in graph.all:
         if n.tag == "TranscriptClip" and n.object_id:
