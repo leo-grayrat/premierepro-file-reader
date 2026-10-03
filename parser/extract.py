@@ -22,6 +22,7 @@ import argparse
 import gzip
 import io
 import json
+import re
 import sys
 from collections import Counter
 from dataclasses import dataclass, field, asdict
@@ -708,6 +709,55 @@ def _decode_param_value(raw: str | None):
         return v
 
 
+_KF_EPOCH_TICKS = 914457600000000  # PR 关键帧时间基准（时间线 0s 对应 ticks）
+_TICKS_PER_SEC = 254016000000
+
+
+def _decode_value_str(v: str):
+    """单值字符串解码（与 StartKeyframe 值同义）：数字/布尔/点坐标。"""
+    if v == "true":
+        return True
+    if v == "false":
+        return False
+    if ":" in v and v.replace(":", "").replace(".", "").replace("-", "").isdigit():
+        try:
+            return [float(x) for x in v.split(":")]
+        except ValueError:
+            return v
+    t = v[:-1] if v.endswith(".") else v
+    try:
+        return float(t)
+    except ValueError:
+        return v
+
+
+def _parse_keyframes(raw: str | None) -> list[dict]:
+    """解析 <Keyframes>：帧用 ';' 分隔，字段：时间ticks,值,插值类型,?,切线x,切线y,切线x2,切线y2,...
+    插值类型：0=线性，5=贝塞尔（金标准验证：缓动帧=5）；时间换算减 PR 基准。"""
+    if not raw:
+        return []
+    out: list[dict] = []
+    for frame in raw.split(";"):
+        frame = frame.strip()
+        if not frame:
+            continue
+        f = frame.split(",")
+        if len(f) < 3:
+            continue
+        try:
+            t = int(f[0])
+        except ValueError:
+            continue
+        out.append({
+            "time_ticks": t,
+            "time_s": round((t - _KF_EPOCH_TICKS) / _TICKS_PER_SEC, 6),
+            "value": _decode_value_str(f[1]),
+            "interp": int(f[2]) if f[2].lstrip("-").isdigit() else f[2],
+            "interp_name": {"0": "linear", "5": "bezier"}.get(f[2], f[2]),
+        })
+    return out
+
+
 def _extract_component_params(graph: LightGraph, fnode: Node, limit: int = 96) -> list[dict]:
     """一个滤镜组件的全量参数：直接找 filter 子树的 Param 引用（Component 为嵌套定义无 ObjectRef）。
     → {名称/ID/控制类型/值/上下界/是否动画}"""
@@ -720,6 +770,7 @@ def _extract_component_params(graph: LightGraph, fnode: Node, limit: int = 96) -
             continue
         sk = _first(pn.find_leaves("StartKeyframe"))
         tv = _first(pn.find_leaves("IsTimeVarying"))
+        kfs = _parse_keyframes(_first(pn.find_leaves("Keyframes")))
         out.append({
             "name": _first(pn.find_leaves("Name")),
             "id": _first(pn.find_leaves("ParameterID")),
@@ -730,6 +781,8 @@ def _extract_component_params(graph: LightGraph, fnode: Node, limit: int = 96) -
             "upper_bound": _first(pn.find_leaves("UpperBound")),
             "is_time_varying": (tv == "true") if tv else None,
             "has_arb_data": bool(_first(pn.find_leaves("StartKeyframeValue"))),
+            "keyframes": kfs,
+            "keyframe_count": len(kfs),
         })
         if len(out) >= limit:
             break
@@ -900,7 +953,7 @@ def _row_widths(b: bytes) -> list[int]:
         j = i
         while j + 4 <= len(b):
             u = struct.unpack_from("<I", b, j)[0]
-            if 100 <= u <= 3200 and (prev is None or u < prev - 30):
+            if 100 <= u <= 3200 and (prev is None or u <= prev):
                 seq.append(u)
                 prev = u
                 j += 4
@@ -910,6 +963,22 @@ def _row_widths(b: bytes) -> list[int]:
             best = seq
         i += 4
     return best
+
+
+def _extract_line_spacing(b: bytes) -> float | None:
+    """行距：布局区 `5e 00 00 00` 标记后 +24B 处 float（金标准验证：三档 60/150/250；
+    标记后 4B 有两种变体 00 00 00 01 / 00 00 01 00，nd 样本为后者=单行默认 12.0）。"""
+    import struct
+    for m in re.finditer(rb"\x5e\x00\x00\x00", b):
+        s = m.start()
+        if s + 28 > len(b):
+            continue
+        if b[s + 4:s + 8] not in (b"\x00\x00\x00\x01", b"\x00\x00\x01\x00"):
+            continue
+        v = struct.unpack_from("<f", b, s + 24)[0]
+        if 1.0 <= v <= 2000.0:
+            return round(v, 2)
+    return None
 
 
 def _decode_caption_payload(b64: str | None) -> dict:
@@ -1069,7 +1138,8 @@ def _decode_caption_payload(b64: str | None) -> dict:
     return {"text": " ".join(texts) if texts else None, "font": font,
             "font_size": font_size, "style_floats": style_floats,
             "colors": colors, "hue_byte": _extract_hue_byte(b), "run_sizes": run_sizes,
-            "row_widths": widths, "box_width": max(widths) if widths else None}
+            "row_widths": widths, "box_width": max(widths) if widths else None,
+            "line_spacing": _extract_line_spacing(b)}
 
 
 def _caption_block_data(graph: LightGraph, item: Node) -> dict:
