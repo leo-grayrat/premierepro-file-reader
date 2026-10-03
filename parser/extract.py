@@ -994,24 +994,29 @@ def _extract_text_style(b: bytes) -> dict:
             continue
         if b[s + 4:s + 8] not in (b"\x00\x00\x00\x01", b"\x00\x00\x01\x00"):
             continue
-        # 跳过 m+8..m+24（结构头），从 m+24 扫描连续 float（块级样式值：行距/阴影等）
-        e = s + 24
+        # 从 s+8 起扫描全部 float（跳过结构 u32；不同块头长度不同，不能固定 s+24）
         vals: list[float] = []
-        while e + 4 <= len(b):
-            v = struct.unpack_from("<f", b, e)[0]
-            if 1 <= v <= 1000 and abs(v - round(v)) < 1e-6:
+        last_float_end = None
+        for off in range(s + 8, min(s + 72, len(b) - 4)):
+            v = struct.unpack_from("<f", b, off)[0]
+            if 10 <= v <= 1000 and abs(v - round(v)) < 1e-6 and v not in vals:
                 vals.append(round(v, 2))
-                e += 4
-            else:
-                break
-        if vals:
-            out["layout_style_values"] = vals
-        align = "left"
-        if e + 8 <= len(b):
-            z = struct.unpack_from("<I", b, e + 4)[0]
-            if z in (1, 2, 3):
-                align = {1: "right", 2: "center", 3: "justify"}.get(z, align)
-        out["text_align"] = align
+                last_float_end = off + 4
+        if not vals:
+            continue  # 块头假匹配
+        out["layout_style_values"] = vals
+        # 样式标志位（块级 bit0=阴影开、bit1=居中；默认 0 不写）
+        # 位于最后 float 后 12B 窗口内；注意 PR 大小端混用（阴影标记 00 00 00 01=BE1、居中 02 00 00 00=LE2）
+        flags = 0
+        w0 = last_float_end if last_float_end is not None else s + 24
+        for off in range(w0, min(w0 + 12, len(b) - 3), 4):
+            raw4 = b[off:off + 4]
+            for u in (struct.unpack("<I", raw4)[0], struct.unpack(">I", raw4)[0]):
+                if u in (1, 2, 3):
+                    flags |= u
+        out["style_flags"] = flags
+        out["shadow_enabled"] = bool(flags & 1)
+        out["text_align"] = "center" if flags & 2 else "left"
         break
     anchors = [m.start() for m in re.finditer(rb"\x36\x00\x00\x00\x02\x00\x00\x00", b)]
     if anchors:
@@ -1244,6 +1249,11 @@ def build_captions(graph: LightGraph) -> dict:
                           "row_widths": decoded.get("row_widths"),
                           "line_spacing": decoded.get("line_spacing"),
                           "text_align": decoded.get("text_align"),
+                          "style_flags": decoded.get("style_flags"),
+                          "shadow_enabled": decoded.get("shadow_enabled"),
+                          "spacing_candidate": decoded.get("spacing_candidate"),
+                          "stroke_enabled": decoded.get("stroke_enabled"),
+                          "stroke_width_candidate": decoded.get("stroke_width_candidate"),
                           "layout_style_values": decoded.get("layout_style_values"),
                           "style_values": decoded.get("style_values")})
     transcripts = []

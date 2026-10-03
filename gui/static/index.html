@@ -405,7 +405,8 @@ function collectTextLayers(m){
           const tl=c.text_layer;
           if(tl&&tl.text!=null){
             out.push({kind:'大字幕', seq:seq.name, start_s:c.start_s, end_s:c.end_s, text:tl.text, font:tl.font, font_size:tl.font_size, run_sizes:tl.run_sizes,
-                      position:c.motion?c.motion.position:null, scale:c.motion?c.motion.scale:null, color:tl.color, box_width:tl.box_width, row_widths:tl.row_widths});
+                      position:c.motion?c.motion.position:null, scale:c.motion?c.motion.scale:null, color:tl.color, box_width:tl.box_width, row_widths:tl.row_widths,
+                      text_align:tl.text_align, shadow_enabled:tl.shadow_enabled, spacing_candidate:tl.spacing_candidate, line_spacing:tl.line_spacing});
           }
         }
       }
@@ -451,13 +452,14 @@ function renderCaptions(){
     +`<div class="row" style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center"><button class="ghost" id="capPrev">⏮ 上一条</button><button id="capPlay">▶ 播放</button><button class="ghost" id="capNext">下一条 ⏭</button><span class="muted" style="font-size:12px">点击表格行选中；字幕轨=底部居中(默认)；<b>大字幕按 Motion 实际位置渲染</b>；颜色 白色(未检出，推测默认) · 描边 黑边模拟</span></div>`
     +`<p class="hint">字体映射与安装状态：${fontBadge||'—'}${missing.length?`<br>⚠ 以下字体本机未安装（映射表也无匹配），自动回退：${missing.map(esc).join('、')}`:''} · PR 内部名→系统族名经 /api/fonts 官方清单+归一化规则自动匹配</p></div>`;
   // —— 合并表格（字幕轨 + 大字幕） ——
-  let out=`<div class="tbl-wrap"><table><tr><th>#</th><th>源</th><th>文本（按字体/颜色渲染）</th><th>字体</th><th>字号</th><th>颜色</th><th>位置</th><th>入点</th><th>出点</th></tr>`;
+  let out=`<div class="tbl-wrap"><table><tr><th>#</th><th>源</th><th>文本（按字体/颜色渲染）</th><th>字体</th><th>字号</th><th>颜色</th><th>位置</th><th>样式</th><th>入点</th><th>出点</th></tr>`;
   let idx=0;
   items.forEach((x,i)=>{
     if(q&&!String(x.text||'').toLowerCase().includes(q)) return;
     idx++;
     const fs=x.font_size?Math.max(12,Math.min(26,x.font_size*0.4)):14;
-    out+=`<tr class="${i===capIdx?'sel':''}" data-i="${i}" tabindex="0" role="button" aria-label="选中${x.kind} ${idx}: ${esc(x.text||'空')}" onclick="selectCap(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCap(${i});}" style="cursor:pointer"><td>${idx}</td><td><span class="chip">${esc(x.kind)}</span></td><td><span style="font-family:${fontStack(x.font)};font-size:${fs}px;color:${x.color?esc(x.color):'#fff'}" title="字体 ${esc(x.font||'')} 字号 ${esc(x.font_size??'')} 颜色 ${esc(x.color||'白(默认)')}">${esc(x.text||'<span class="muted">(空)</span>')}</span>${x.seq?`<div class="muted" style="font-size:11px">${esc(x.seq)}</div>`:''}</td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}${x.run_sizes&&x.run_sizes.length>1?`<div class="muted mono" style="font-size:11px">${x.run_sizes.join('·')}</div>`:''}</td><td>${x.color?`<span class="swatch" style="background:${x.color}"></span><span class="mono">${x.color}</span>`:'<span class="muted">白(默认)</span>'}</td><td class="muted mono" style="font-size:12px">${x.position?posPct(x.position):'—'}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td></tr>`;
+    const st=[x.text_align==='center'?'居中':x.text_align==='right'?'右对齐':'', x.shadow_enabled?'阴影':'', x.spacing_candidate!=null&&x.spacing_candidate>8?('字距'+x.spacing_candidate):'', x.line_spacing!=null&&x.line_spacing>12?('行距'+x.line_spacing):''].filter(Boolean).join(' · ');
+    out+=`<tr class="${i===capIdx?'sel':''}" data-i="${i}" tabindex="0" role="button" aria-label="选中${x.kind} ${idx}: ${esc(x.text||'空')}" onclick="selectCap(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectCap(${i});}" style="cursor:pointer"><td>${idx}</td><td><span class="chip">${esc(x.kind)}</span></td><td><span style="font-family:${fontStack(x.font)};font-size:${fs}px;color:${x.color?esc(x.color):'#fff'}" title="字体 ${esc(x.font||'')} 字号 ${esc(x.font_size??'')} 颜色 ${esc(x.color||'白(默认)')}">${esc(x.text||'<span class="muted">(空)</span>')}</span>${x.seq?`<div class="muted" style="font-size:11px">${esc(x.seq)}</div>`:''}</td><td>${esc(x.font||'—')}</td><td>${x.font_size?esc(x.font_size):'—'}${x.run_sizes&&x.run_sizes.length>1?`<div class="muted mono" style="font-size:11px">${x.run_sizes.join('·')}</div>`:''}</td><td>${x.color?`<span class="swatch" style="background:${x.color}"></span><span class="mono">${x.color}</span>`:'<span class="muted">白(默认)</span>'}</td><td class="muted mono" style="font-size:12px">${x.position?posPct(x.position):'—'}</td><td class="muted" style="font-size:12px">${st||'—'}</td><td class="mono">${fmtS(x.start_s)}</td><td class="mono">${fmtS(x.end_s)}</td></tr>`;
   });
   out+=`</table></div><p class="hint">共 ${items.length} 条（字幕轨 ${(c.caption_items||[]).length} + 视频轨大字幕 ${items.length-(c.caption_items||[]).length}）：文本/字体已解码；<b>字号</b>为字体名后首个 20..200 整数浮点的启发式候选(样本实测 30/32/48/128)；<b>颜色</b>未检出(推测默认白色)；大字幕按 Motion 实际位置渲染。注意：字幕源当前不在序列时间线上（独立存储），不影响预览。</p>`;
   // 标题/图形文本（非字幕 Block）
