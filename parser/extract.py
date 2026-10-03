@@ -682,12 +682,68 @@ def _clip_text_layer(graph: LightGraph, item_node: Node) -> dict | None:
     return None
 
 
-def _extract_effects(graph: LightGraph, item_node: Node, max_hops: int = 6, limit: int = 20) -> list[dict]:
-    """剪辑项上的效果：沿 ComponentOwner → Components → 组件链 → VideoFilterComponent/AudioFilterComponent。"""
+def _decode_param_value(raw: str | None):
+    """StartKeyframe 值解码："时间ticks,值,插值,0,0,0,0,0" → 类型化值。
+    支持：数字(100.)、布尔(true/false)、点坐标(0.5:0.5)、大整数/其他→原样字符串。"""
+    if not raw:
+        return None
+    parts = raw.split(",")
+    if len(parts) < 2:
+        return None
+    v = parts[1]
+    if v == "true":
+        return True
+    if v == "false":
+        return False
+    if ":" in v and v.replace(":", "").replace(".", "").replace("-", "").isdigit():
+        try:
+            return [float(x) for x in v.split(":")]
+        except ValueError:
+            return v
+    if v.endswith("."):
+        v = v[:-1]
+    try:
+        return float(v)
+    except ValueError:
+        return v
+
+
+def _extract_component_params(graph: LightGraph, fnode: Node, limit: int = 96) -> list[dict]:
+    """一个滤镜组件的全量参数：直接找 filter 子树的 Param 引用（Component 为嵌套定义无 ObjectRef）。
+    → {名称/ID/控制类型/值/上下界/是否动画}"""
+    out: list[dict] = []
+    for _t, _r, _k in fnode.find_refs():
+        if _t != "Param":
+            continue
+        pn = graph.resolve_ref(_r, _k)
+        if pn is None or not pn.tag.endswith("Param"):
+            continue
+        sk = _first(pn.find_leaves("StartKeyframe"))
+        tv = _first(pn.find_leaves("IsTimeVarying"))
+        out.append({
+            "name": _first(pn.find_leaves("Name")),
+            "id": _first(pn.find_leaves("ParameterID")),
+            "control_type": _first(pn.find_leaves("ParameterControlType")),
+            "value": _decode_param_value(sk),
+            "start_keyframe": sk,
+            "lower_bound": _first(pn.find_leaves("LowerBound")),
+            "upper_bound": _first(pn.find_leaves("UpperBound")),
+            "is_time_varying": (tv == "true") if tv else None,
+            "has_arb_data": bool(_first(pn.find_leaves("StartKeyframeValue"))),
+        })
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _extract_effects(graph: LightGraph, item_node: Node, max_hops: int = 6, limit: int = 24,
+                     with_params: bool = True) -> list[dict]:
+    """剪辑项上的效果：沿 ComponentOwner → Components → 组件链 → VideoFilterComponent/AudioFilterComponent。
+    with_params=True 时附带全量参数（通用提取器）。"""
     seen: set[int] = set()
     frontier = [item_node]
     out: list[dict] = []
-    seen_names: set[str] = set()
+    seen_nodes: set[int] = set()
     for _ in range(max_hops):
         nxt: list[Node] = []
         for n in frontier:
@@ -699,16 +755,21 @@ def _extract_effects(graph: LightGraph, item_node: Node, max_hops: int = 6, limi
                 if target is None:
                     continue
                 if target.tag in ("VideoFilterComponent", "AudioFilterComponent"):
+                    if id(target) in seen_nodes:
+                        nxt.append(target)
+                        continue
+                    seen_nodes.add(id(target))
                     name = _first(target.find_leaves("MatchName")) or _first(target.find_leaves("DisplayName"))
-                    if name and name not in seen_names:
-                        seen_names.add(name)
-                        out.append({
-                            "kind": "video" if target.tag.startswith("Video") else "audio",
-                            "match_name": _first(target.find_leaves("MatchName")),
-                            "display_name": _first(target.find_leaves("DisplayName")),
-                        })
-                        if len(out) >= limit:
-                            return out
+                    eff = {
+                        "kind": "video" if target.tag.startswith("Video") else "audio",
+                        "match_name": _first(target.find_leaves("MatchName")),
+                        "display_name": _first(target.find_leaves("DisplayName")),
+                    }
+                    if with_params:
+                        eff["params"] = _extract_component_params(graph, target)
+                    out.append(eff)
+                    if len(out) >= limit:
+                        return out
                 nxt.append(target)
         frontier = nxt
     return out

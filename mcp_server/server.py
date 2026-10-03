@@ -118,6 +118,22 @@ TOOLS = [
         },
     },
     {
+        "name": "getClipParams",
+        "description": "查询剪辑效果参数（通用提取器）：按序列/剪辑/效果名/参数名过滤，返回名称/值/控制类型/上下界/是否动画。不传过滤返回统计摘要。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file": {"type": "string"},
+                "sequence": {"type": "string", "description": "序列名（可选，支持子串匹配）"},
+                "clip_index": {"type": "integer", "description": "剪辑 Index（可选）"},
+                "effect": {"type": "string", "description": "效果名过滤（可选）"},
+                "param": {"type": "string", "description": "参数名过滤（可选）"},
+                "limit": {"type": "integer", "description": "最大返回行数，默认 200"}
+            },
+            "required": ["file"],
+        },
+    },
+    {
         "name": "getTransitions",
         "description": "获取转场列表：名称/匹配名/入出点/所属序列轨道。",
         "inputSchema": {
@@ -207,6 +223,48 @@ def handle_tool(name: str, args: dict) -> dict:
     if name == "getMediaAssets":
         m = _model(args["file"])
         return {"master_clips": m["media"]["master_clips"], "sub_clips": m["media"]["sub_clips"]}
+    if name == "getClipParams":
+        m = _model(args["file"])
+        seq_f = args.get("sequence")
+        ci_f = args.get("clip_index")
+        eff_f = (args.get("effect") or "").lower()
+        par_f = (args.get("param") or "").lower()
+        limit = int(args.get("limit") or 200)
+        rows = []
+        stats = {"clips_with_effects": 0, "effects": 0, "params": 0}
+        from collections import Counter as _C
+        eff_top = _C()
+        for s in m["sequences"]:
+            if seq_f and seq_f.lower() not in s["name"].lower():
+                continue
+            for g in s["track_groups"]:
+                for t in g["tracks"]:
+                    for c in t["clips"]:
+                        effs = c.get("effects") or []
+                        if ci_f is not None and c.get("index") != ci_f:
+                            continue
+                        if effs:
+                            stats["clips_with_effects"] += 1
+                        for e in effs:
+                            stats["effects"] += 1
+                            eff_top[e.get("display_name") or e.get("match_name") or "?"] += 1
+                            if eff_f and eff_f not in (e.get("display_name") or "").lower() and eff_f not in (e.get("match_name") or "").lower():
+                                continue
+                            for pn in e.get("params") or []:
+                                stats["params"] += 1
+                                if par_f and par_f not in str(pn.get("name") or "").lower():
+                                    continue
+                                if len(rows) < limit:
+                                    rows.append({"sequence": s["name"], "clip_index": c.get("index"),
+                                                 "start_s": c.get("start_s"), "effect": e.get("display_name"),
+                                                 "match_name": e.get("match_name"),
+                                                 "param": pn.get("name"), "value": pn.get("value"),
+                                                 "control_type": pn.get("control_type"),
+                                                 "lower": pn.get("lower_bound"), "upper": pn.get("upper_bound"),
+                                                 "animated": pn.get("is_time_varying")})
+        if not (seq_f or ci_f is not None or eff_f or par_f):
+            return {"summary": stats, "effects_top": dict(eff_top.most_common(30))}
+        return {"summary": stats, "rows": rows, "returned": len(rows)}
     if name == "getTransitions":
         m = _model(args["file"])
         return {"transitions": m["transitions"], "count": m["stats"]["transition_count"]}

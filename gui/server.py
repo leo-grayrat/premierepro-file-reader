@@ -31,7 +31,7 @@ EXAMPLES_DIR = ROOT / "examples"
 UPLOADS_DIR = ROOT / "output" / "uploads"
 _model_cache: dict[str, dict] = {}
 _font_cache: dict | None = None
-HOST, PORT = "127.0.0.1", 8790
+HOST, PORT = "127.0.0.1", 8797
 MAX_UPLOAD = 300 * 1024 * 1024  # 300MB
 _thumb_cache: dict[tuple, bytes] = {}
 import subprocess  # noqa: E402
@@ -217,8 +217,22 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> int:
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else PORT
-    srv = ThreadingHTTPServer((HOST, port), Handler)
+    base = int(sys.argv[1]) if len(sys.argv) > 1 else PORT
+    port = base
+    srv = None
+    # 自动避让：系统保留段(Hyper-V 排除范围)或占用端口会导致 WinError 10013/98
+    for off in range(24):
+        try:
+            srv = ThreadingHTTPServer((HOST, base + off), Handler)
+            port = base + off
+            break
+        except OSError:
+            continue
+    if srv is None:
+        print(f"[GUI] 无法绑定端口 {base}..{base + 23}（均被占用或系统保留）", file=sys.stderr)
+        return 1
+    if port != base:
+        print(f"[GUI] 注意：端口 {base} 不可用（占用/系统保留），已改用 {port}")
     print(f"[GUI] 审阅工具已启动: http://{HOST}:{port}/  (只读，Ctrl+C 退出)")
     try:
         srv.serve_forever()

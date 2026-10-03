@@ -226,6 +226,7 @@ td.mono,td .mono{font-family:var(--font-mono);font-size:var(--text-xs)}
     <div class="tab" data-tab="captions">字幕</div>
     <div class="tab" data-tab="markers">标记</div>
     <div class="tab" data-tab="transitions">转场</div>
+    <div class="tab" data-tab="params">效果参数</div>
     <div class="tab" data-tab="labels">标签色</div>
   </div>
   <div id="content"></div>
@@ -563,7 +564,45 @@ function renderLabels(){
   out+=`</table></div>`; $('#content').innerHTML=rows.length?out:'<p class="hint">无标签色</p>';
 }
 
-const renderers={timeline:renderTimeline,tlviz:renderTlviz,media:renderMedia,captions:renderCaptions,markers:renderMarkers,transitions:renderTransitions,labels:renderLabels};
+/* ---- 效果参数（全量：效果链 → 参数） ---- */
+function renderParams(){
+  const m=state.model,q=state.q.toLowerCase();
+  let totalEff=0,totalP=0;const effStat=new Map();const rows=[];
+  for(const seq of m.sequences){
+    for(const g of seq.track_groups) for(const t of g.tracks){
+      for(const c of t.clips){
+        for(const e of (c.effects||[])){
+          totalEff++;
+          const ps=e.params||[];totalP+=ps.length;
+          const key=e.display_name||e.match_name||'?';
+          const st=effStat.get(key)||{n:0,p:0};st.n++;st.p+=ps.length;effStat.set(key,st);
+          if(q){
+            const effHit=key.toLowerCase().includes(q)||(e.match_name||'').toLowerCase().includes(q);
+            for(const pn of ps){
+              const hit=effHit||String(pn.name??'').toLowerCase().includes(q)||String(JSON.stringify(pn.value)??'').toLowerCase().includes(q);
+              if(hit&&rows.length<600) rows.push({seq:seq.name,ci:c.index,eff:key,pn});
+            }
+          }
+        }
+      }
+    }
+  }
+  let out='';
+  if(!q){
+    out=`<p class="hint">共 ${totalEff} 个效果实例 / <b>${totalP}</b> 个参数（通用提取器全量）。输入搜索可过滤参数（效果名 / 参数名 / 值）。</p>`;
+    out+=`<div class="tbl-wrap"><table><tr><th>效果</th><th>实例数</th><th>参数总数</th></tr>`;
+    [...effStat.entries()].sort((a,b)=>b[1].n-a[1].n).forEach(([k,st])=>{out+=`<tr><td>${esc(k)}</td><td>${st.n}</td><td>${st.p}</td></tr>`});
+    out+='</table></div>';
+  }else{
+    out=`<p class="hint">匹配 ${rows.length} 行（上限 600，缩小搜索词可精定位）</p>`;
+    out+=`<div class="tbl-wrap"><table><tr><th>序列</th><th>剪辑</th><th>效果</th><th>参数</th><th>值</th><th>类型</th><th>动画</th></tr>`;
+    rows.forEach(r=>{out+=`<tr><td>${esc(r.seq)}</td><td>${esc(r.ci)}</td><td>${esc(r.eff)}</td><td>${esc(r.pn.name??'—')}</td><td class="mono">${esc(JSON.stringify(r.pn.value??null))}</td><td class="muted">${esc(r.pn.control_type??'')}</td><td>${r.pn.is_time_varying?'✓':''}</td></tr>`});
+    out+='</table></div>';
+  }
+  $('#content').innerHTML=out;
+}
+
+const renderers={timeline:renderTimeline,tlviz:renderTlviz,media:renderMedia,captions:renderCaptions,markers:renderMarkers,transitions:renderTransitions,params:renderParams,labels:renderLabels};
 
 function render(){ if(state.model){cards();renderers[state.tab]();} }
 
